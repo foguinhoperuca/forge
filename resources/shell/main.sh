@@ -200,17 +200,35 @@ erupt() {
                     ;;
             esac
             ;;
-        "db_backup")
+        "db_disaster")
             # TODO implement it!
             case $2 in
                 "full")
-                    db_backup_full "$FORGE_PGPASS_PRIMARY_SYS_DBNM"
+                    # FIXME pass password here? "$FORGE_PGPASS_PRIMARY_SYS_DBNM"
+                    db_disaster_recovery "backup" "full"
                     ;;
                 "partial")
-                    db_backup_partial "$FORGE_PGPASS_PRIMARY_SYS_DBNM" "$FORGE_PGPASS_PRIMARY_SYS_USER"
+                    # TODO pass the schema here "$FORGE_PGPASS_PRIMARY_SYS_DBNM" "$FORGE_PGPASS_PRIMARY_SYS_USER"
+                    db_disaster_recovery "backup" "partial"
+                    ;;
+                "incremental")
+                    echo "TODO implement incremental"
+                    ;;
+                "diferential")
+                    echo "TODO implement diferential"
                     ;;
                 *)
                     echo "No backup was recognized: $3"
+                    ;;
+            esac
+            ;;
+        "db_recovery")
+            case $2 in
+                "full")
+                    echo "TODO restore full"
+                    ;;
+                "partial")
+                    echo "TODO restore partial"
                     ;;
             esac
             ;;
