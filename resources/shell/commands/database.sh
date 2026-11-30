@@ -29,30 +29,45 @@ db_disaster_recovery() {
     # fi
 
     local action="${1:-backup}"
-    local action_type="${2:-full}"                 # full | partial
-    local hostname="${3:-full}"                 # full | partial
+    [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
+
+    local action_type="${2:-full}"
+    [[ $action_type == full || $action_type == partial ]] || { print_banner "Type '${action_type}' invalid (use full|partial)." >&2; return 1; }
+
+    local server_hostname="${3:-""}"
+    if [[ -z "${server_hostname// /}" ]]; then
+        echo "Error: server_hostname cannot be empty or whitespace." >&2
+        return 1
+    fi
+
     local schema="${4:-$FORGE_SYSTEM_NAME}"  # FIXME: could be FORGE_SYSTEM_ACRONYM (see env.sh:L51)
     local host="${5:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
     local port="${6:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
     local db="${7:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
     local user="${8:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
-    # TODO implement a logic that uses /var/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA/ and copy files to /mnt/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA
-    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-../data/dump}/${db}"
-    local jobs="${DB_JOBS:-4}"
-
-    [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
-    [[ $action_type == full || $action_type == partial ]] || { print_banner "Type '${action_type}' invalid (use full|partial)." >&2; return 1; }
-
     local -a pw=()
     [[ -z $PGPASSFILE ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
-
-    # Shared arguments
     local -a conn=(-U "$user" -w -h "$host" -p "$port" -d "$db")
+
+    local jobs="${DB_JOBS:-4}"
+
+    # TODO implement a logic that uses /var/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA/ and copy files to /mnt/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA
+    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-/var/backup/postgresql}/${server_hostname}/${db}"
     local -a scope=()
     local prefix="full"
     if [[ $action_type == partial ]]; then
         scope=(-n "$schema")
         prefix="partial_${schema}"
+        TARGET_DIR="${DB_BACKUP_TARGET_DIR:-../data/dump}/${server_hostname}/${db}/${schema}"
+    fi
+
+    if [[ "$FORGE_DEBUG" == "1" ]]; then
+        print_banner "[FORGE] Debugging variables"
+        echo "$action"
+        echo "$action_type"
+        echo "$server_hostname"
+        echo "$schema"
+        return 0
     fi
 
     case $action in

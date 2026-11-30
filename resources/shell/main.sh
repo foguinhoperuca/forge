@@ -204,12 +204,26 @@ erupt() {
             # TODO implement it!
             case $2 in
                 "full")
-                    # FIXME pass password here? "$FORGE_PGPASS_PRIMARY_SYS_DBNM"
-                    db_disaster_recovery "backup" "full"
+                    # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
+                    db_disaster_recovery "backup" "full" ""
                     ;;
                 "partial")
-                    # TODO pass the schema here "$FORGE_PGPASS_PRIMARY_SYS_DBNM" "$FORGE_PGPASS_PRIMARY_SYS_USER"
-                    db_disaster_recovery "backup" "partial"
+                    for conf_file in deployment_conf/db_disaster_recovery_jobs/*.conf; do
+                        [[ -f "$conf_file" ]] || continue
+
+                        # TODO implement read all other vars from .conf file
+                        source "${conf_file}"
+                        print_banner "[FORGE] Executing backup for db hostname ${DB_HOSTNAME} :: ${conf_file}"
+
+                        for schema in "${DB_SCHEMAS[@]}"; do
+                            [[ $FORGE_DEBUG == "1" ]] && { echo "[DEBUG] SKIPPING ${schema}"; continue; }
+                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "${schema}"
+                        done
+                    done
+                    ;;
+                "project")
+                    # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
+                    db_disaster_recovery "backup" "partial" ""
                     ;;
                 "incremental")
                     echo "TODO implement incremental"
