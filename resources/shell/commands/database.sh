@@ -21,9 +21,6 @@ db_disaster_recovery() {
     #     local PGPASSFILE=<(echo "${DBHOST}:${DBPORT}:${DBDATABASE}:${DBUSER}:${DBPASS}")
     # fi
 
-    # local BACKUP_TIMESTAMP=""
-    # BACKUP_TIMESTAMP=$(date +"%Y-%m-%dT%H-%M-%S")
-
     # local DESTINY=""
     # if [[ "${ACTION_TYPE}" == "full" ]]; then
     #     DESTINY="${BACKUP_PATH}/full_${BACKUP_TIMESTAMP}.bak"
@@ -33,21 +30,21 @@ db_disaster_recovery() {
 
     local action="${1:-backup}"
     local action_type="${2:-full}"                 # full | partial
-    local host="${3:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
-    local port="${4:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
-    local db="${5:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
-    local user="${6:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
-    local schema="${8:-$FORGE_SYSTEM_NAME}"  # FIXME: could be FORGE_SYSTEM_ACRONYM (see env.sh:L51)
+    local hostname="${3:-full}"                 # full | partial
+    local schema="${4:-$FORGE_SYSTEM_NAME}"  # FIXME: could be FORGE_SYSTEM_ACRONYM (see env.sh:L51)
+    local host="${5:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
+    local port="${6:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
+    local db="${7:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
+    local user="${8:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
     # TODO implement a logic that uses /var/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA/ and copy files to /mnt/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA
     local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-../data/dump}/${db}"
     local jobs="${DB_JOBS:-4}"
 
-    # Validate early
     [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
     [[ $action_type == full || $action_type == partial ]] || { print_banner "Type '${action_type}' invalid (use full|partial)." >&2; return 1; }
 
     local -a pw=()
-    [[ -z $PGPASSFILE ]] && pw=(env "PGPASSWORD=${7:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
+    [[ -z $PGPASSFILE ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
 
     # Shared arguments
     local -a conn=(-U "$user" -w -h "$host" -p "$port" -d "$db")
