@@ -15,19 +15,6 @@ db_script() {
 }
 
 db_disaster_recovery() {
-    # FIXME review commented bellow
-    # if [ -z "$PGPASSFILE" ]; then
-    #     local DBPASS=${7:-$FORGE_PGPASS_PRIMARY_ADM_PASS}
-    #     local PGPASSFILE=<(echo "${DBHOST}:${DBPORT}:${DBDATABASE}:${DBUSER}:${DBPASS}")
-    # fi
-
-    # local DESTINY=""
-    # if [[ "${ACTION_TYPE}" == "full" ]]; then
-    #     DESTINY="${BACKUP_PATH}/full_${BACKUP_TIMESTAMP}.bak"
-    # else
-    #     DESTINY="${BACKUP_PATH}/partial_${DBSCHEMA}_${BACKUP_TIMESTAMP}.bak"
-    # fi
-
     local action="${1:-backup}"
     [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
 
@@ -51,22 +38,26 @@ db_disaster_recovery() {
 
     local jobs="${DB_JOBS:-4}"
 
-    # TODO implement a logic that uses /var/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA/ and copy files to /mnt/backup/postgresql/$HOSTNAME/$DBNM/$SCHEMA
-    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-/var/backup/postgresql}/${server_hostname}/${db}"
+    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-/var/backups/postgresql}/${server_hostname}/${db}"
     local -a scope=()
     local prefix="full"
     if [[ $action_type == partial ]]; then
         scope=(-n "$schema")
         prefix="partial_${schema}"
-        TARGET_DIR="${DB_BACKUP_TARGET_DIR:-../data/dump}/${server_hostname}/${db}/${schema}"
+        TARGET_DIR="${DB_BACKUP_TARGET_DIR:-/var/backups/postgresql}/${server_hostname}/${db}/${schema}"
     fi
 
+    # TODO validate TARGET_DIR and implement correct logic to do the backup and backup pg_hba.conf & others
     if [[ "$FORGE_DEBUG" == "1" ]]; then
         print_banner "[FORGE] Debugging variables"
         echo "$action"
         echo "$action_type"
         echo "$server_hostname"
         echo "$schema"
+        echo "$prefix"
+        echo "$TARGET_DIR"
+        echo "${conn[@]}"
+        echo "${scope[@]}"
         return 0
     fi
 
