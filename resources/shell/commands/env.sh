@@ -22,22 +22,25 @@ set_vars() {
     # [OPTIONAL]  FORGE_DEBUG :: for debug code purpose
 
     # PROJECT specific variables
-    export DEPLOYMENT_FILE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../.credentials/.mise-en-place.conf
-    if [[ "$FORGE_DEBUG" == "1" ]];
-    then
+    # export DEPLOYMENT_FILE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../.credentials/.mise-en-place.conf
+    SCRIPT_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
+    CREDENTIALS_DIR="$(realpath -m "$SCRIPT_DIR/../../../../.credentials")"
+    export DEPLOYMENT_FILE="$CREDENTIALS_DIR/.mise-en-place.conf"
+    if [[ "$FORGE_DEBUG" == "1" ]]; then
         print_banner "[DEBUG] set vars"
         echo "------------------------------------------- <CONTENT>  -------------------------------------------"
-        echo "BASH_SOURCE[0] ${BASH_SOURCE[0]}"
+        echo "BASH_SOURCE[0]  ${BASH_SOURCE[0]}"
+        echo "SCRIPT_DIR      $SCRIPT_DIR"
+        echo "CREDENTIALS_DIR $CREDENTIALS_DIR"
         echo "DEPLOYMENT_FILE $DEPLOYMENT_FILE"
         echo "------------------------------------------- </CONTENT> -------------------------------------------"
     fi
-
-    if [[ ! -f "${DEPLOYMENT_FILE}" ]];
-    then
+    if [[ ! -f "${DEPLOYMENT_FILE}" ]]; then
         echo "|**********************************************|"
         echo "| --- Creating missing .mise-en-place.conf --- |"
         echo "|**********************************************|"
-        gpg --quiet --batch --yes --output $DEPLOYMENT_FILE --decrypt $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../.credentials/secure/.mise-en-place.conf.gpg
+        # gpg --quiet --batch --yes --output "$DEPLOYMENT_FILE" --decrypt $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../../../.credentials/secure/.mise-en-place.conf.gpg
+        gpg --quiet --batch --yes --output "$DEPLOYMENT_FILE" --decrypt "$CREDENTIALS_DIR/secure/.mise-en-place.conf.gpg"
     fi
 
     export DEFAULT_TARGET_ENV=$(cat "$DEPLOYMENT_FILE" | grep DEFAULT_TARGET_ENV | cut -d = -f2)

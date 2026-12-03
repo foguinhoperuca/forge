@@ -15,6 +15,15 @@ db_script() {
 }
 
 db_disaster_recovery() {
+    # Run an backup or restoration of determined db. Backup logic is the hierarchy: /var/backups/postgresql/${DB_HOSTNAME}/${DB_DBNM}/${DB_SCHEMA}
+    # [MANDATORY] $1 action             :: choose between [backup | restore]. Default: backup
+    # [MANDATORY] $2 action_type        :: choose between [full | partial]. If partial, you should set the schema or it uses the default. Default: full
+    # [MANDATORY] $3 server_hostname    :: specific name used in in the hierarchy
+    # [OPTIONAL]  $4 schema             :: Need to be setted if action_type is partial. If not provided, uses the default value $FORGE_SYSTEM_NAME
+    # ...
+    # [OPTIONAL]  $DB_JOBS              ::
+    # [OPTIONAL]  $DB_BACKUP_TARGET_DIR ::
+
     local action="${1:-backup}"
     [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
 

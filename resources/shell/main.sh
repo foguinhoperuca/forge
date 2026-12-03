@@ -205,7 +205,7 @@ erupt() {
             case $2 in
                 "full")
                     # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
-                    db_disaster_recovery "backup" "full" ""
+                    db_disaster_recovery "backup" "full" "$3"
                     ;;
                 "partial")
                     for conf_file in deployment_conf/db_disaster_recovery_jobs/*.conf; do
@@ -223,7 +223,7 @@ erupt() {
                     ;;
                 "project")
                     # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
-                    db_disaster_recovery "backup" "partial" ""
+                    db_disaster_recovery "backup" "partial" "$3"
                     ;;
                 "incremental")
                     echo "TODO implement incremental"
