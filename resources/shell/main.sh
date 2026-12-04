@@ -205,7 +205,7 @@ erupt() {
             case $2 in
                 "full")
                     # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
-                    db_disaster_recovery "backup" "full" "$3"
+                    db_disaster_recovery "backup" "full" "$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME"
                     ;;
                 "partial")
                     for conf_file in deployment_conf/db_disaster_recovery_jobs/*.conf; do
@@ -222,8 +222,9 @@ erupt() {
                     done
                     ;;
                 "project")
-                    # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
-                    db_disaster_recovery "backup" "partial" "$3"
+                    # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM" not only DB_HOSTNAME
+                    print_banner "[FORGE] Running partial backup for SCHEMA ${FORGE_SYSTEM_NAME} on HOSTNAME ${FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
+                    db_disaster_recovery "backup" "partial" "$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME"
                     ;;
                 "incremental")
                     echo "TODO implement incremental"

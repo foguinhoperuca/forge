@@ -77,8 +77,7 @@ set_vars() {
     export APP_PATH_OUT_TEST="cp_tests"
     export APP_PATH_CREDENTIALS_GENERATED_OUTPUT="output_secrets"
     export APP_PATH_CREDENTIALS_GENERATED_INPUT=".credentials/secure"
-    # TODO implement it!
-    export APP_PATH_BASE_DB_BACKUP="/var/backups/postgres/"
+    export APP_PATH_BASE_DB_BACKUP="/var/backups/postgresql"
 
     IFS='|'
     JOINED_ENVS="|${WORKFLOW_ENVS_AVAILABLE[*]}|"

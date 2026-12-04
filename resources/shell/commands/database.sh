@@ -30,7 +30,7 @@ db_disaster_recovery() {
     local action_type="${2:-full}"
     [[ $action_type == full || $action_type == partial ]] || { print_banner "Type '${action_type}' invalid (use full|partial)." >&2; return 1; }
 
-    local server_hostname="${3:-""}"
+    local server_hostname="${3:-$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
     if [[ -z "${server_hostname// /}" ]]; then
         echo "Error: server_hostname cannot be empty or whitespace." >&2
         return 1
@@ -47,27 +47,29 @@ db_disaster_recovery() {
 
     local jobs="${DB_JOBS:-4}"
 
-    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-/var/backups/postgresql}/${server_hostname}/${db}"
+    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}"
     local -a scope=()
     local prefix="full"
     if [[ $action_type == partial ]]; then
         scope=(-n "$schema")
         prefix="partial_${schema}"
-        TARGET_DIR="${DB_BACKUP_TARGET_DIR:-/var/backups/postgresql}/${server_hostname}/${db}/${schema}"
+        TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}/${schema}"
     fi
 
     # TODO validate TARGET_DIR and implement correct logic to do the backup and backup pg_hba.conf & others
     if [[ "$FORGE_DEBUG" == "1" ]]; then
         print_banner "[FORGE] Debugging variables"
-        echo "$action"
-        echo "$action_type"
-        echo "$server_hostname"
-        echo "$schema"
-        echo "$prefix"
-        echo "$TARGET_DIR"
-        echo "${conn[@]}"
-        echo "${scope[@]}"
-        return 0
+        echo "action          -> ${action}"
+        echo "action_type     -> ${action_type}"
+        echo "server_hostname -> ${server_hostname}"
+        echo "schema          -> ${schema}"
+        echo "DB_JOBS         -> ${DB_JOBS}"
+        echo "TARGET_DIR      -> ${TARGET_DIR}"
+        echo "jobs            -> ${jobs}"
+        echo "prefix          -> ${prefix}"
+        echo "conn[@]         -> ${conn[*]}"
+        echo "scope[@]        -> ${scope[*]}"
+        [[ "$FORGE_DRY_RUN" == "1" ]] && return 0
     fi
 
     case $action in
@@ -76,7 +78,7 @@ db_disaster_recovery() {
             local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
             local dest="${TARGET_DIR}/${prefix}_${ts}.bak"
 
-            print_banner "[FORGE] EXECUTING $action $action_type to $dest"
+            echo "[FORGE] EXECUTING $action $action_type to $dest"
 
             "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" || { rm -f "$dest"; return 1; }   # don't leave a broken dump behind
             ;;

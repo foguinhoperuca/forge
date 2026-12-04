@@ -1,0 +1,13 @@
+[Unit]
+Description=Daily Schedule for PostgreSQL Backup (%i)
+
+[Timer]
+# Run every day at 02:30 AM (supports cron-like calendar syntax)
+OnCalendar=*-*-* 02:30:00
+# Spread multiple jobs over a 10-minute window so they don't hit disk/network simultaneously
+RandomizedDelaySec=10m
+# Run immediately on boot if the 02:30 AM window was missed while powered off
+Persistent=true
+
+[Install]
+WantedBy=timers.target

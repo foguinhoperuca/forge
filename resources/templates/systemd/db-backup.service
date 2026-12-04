@@ -1,0 +1,23 @@
+[Unit]
+Description=PostgreSQL Backup Job (%i)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# TODO define correct user/group. Use the target-server user? Postgres? Backup?
+User=postgres
+Group=backup
+# Optional: load PGPASSFILE or PGPASSWORD from a 0600 root/postgres-owned file
+
+# TODO configure creation of binary found in /opt/ and use it
+
+# TODO implement a ExecStartPre to generate the %i.env file or wrap ./mount_etna.sh env $ENV around ExecStart
+# EnvironmentFile=-/etc/pg_backup/secrets.env
+EnvironmentFile=-/opt/%i/backend/worktree/document_root/.target-server
+
+ExecStart=/usr/local/bin/forge-%i.sh db_disaster partial
+
+# Prevent backups from starving your live database of disk I/O or CPU
+Nice=19
+IOSchedulingClass=idle
