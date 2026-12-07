@@ -189,6 +189,13 @@ terraform_app_path_opt() {
     # TODO install the binary along side with services in OS
     # sudo ln -sf "${APP_PATH_DOCUMENT_ROOT}/forge/resources/templates/systemd/db-backup.service" "/etc/systemd/system/db-backup_${FORGE_SYSTEM_ACRONYM}@.service"
     # sudo ln -sf "${APP_PATH_DOCUMENT_ROOT}/forge/resources/templates/systemd/db-backup.timer" "/etc/systemd/system/db-backup_${FORGE_SYSTEM_ACRONYM}@.timer"
+    #     sudo mkdir -p /etc/systemd/system/db-backup@${FORGE_SYSTEM_ACRONYM}.service.d
+    #     cat << 'EOF' | sudo tee /etc/systemd/system/db-backup@${FORGE_SYSTEM_ACRONYM}.service.d/override.conf
+    # [Service]
+    # User="${TARGET_SERVER_USER}"
+    # Group="${TARGET_SERVER_USER}"
+    # EOF
+    #     sudo systemctl daemon-reload
     # TODO remove the path to binary when unset symlink?
     sudo ln -sf "${APP_PATH_DOCUMENT_ROOT}/mount_etna.sh" "/usr/local/bin/${FORGE_SYSTEM_ACRONYM}.sh"
 
