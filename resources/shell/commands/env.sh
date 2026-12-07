@@ -275,16 +275,24 @@ set_symbolic_link() {
 show_env() {
     # Show variables in memory to use in all devops tasks
     # [OPTIONAL][BOOLEAN] $1 SHOW_SENSITIVE :: control if sensitive data must be showed again separated
-    # [OPTIONAL][BOOLEAN] $2 DO_BREAK       :: control if should do a break
+    # [OPTIONAL][BOOLEAN] $2 PERSIST        :: save variables into conf file in default location
+    # [OPTIONAL][BOOLEAN] $3 DO_BREAK       :: control if should do a break
 
     SHOW_SENSITIVE=${1:-false}
-    DO_BREAK=${2:-false}
+    PERSIST=${2:-false}
+    DO_BREAK=${3:-false}
 
-    print_banner "[FORGE] TARGET_ENV -> $TARGET_ENV :: PASSWORD -> $SHOW_PASSWORD (RAW -> $1) :: DO BREAK -> $DO_BREAK (RAW -> $2)"
+    print_banner "[FORGE] TARGET_ENV -> $TARGET_ENV :: PASSWORD -> $SHOW_PASSWORD (RAW -> $1) :: PERSIST -> $PERSIST (RAW -> $2) :: DO BREAK -> $DO_BREAK (RAW -> $3)"
     date
 
+    local full_conf_file="/dev/null"
+    if [[ "$PERSIST" == "true" ]]; then
+        full_conf_file="${APP_PATH_ETC}/.all.conf"
+        : > "$full_conf_file"
+    fi
+
     print_banner "[FORGE] SHOW ALL EXCEPT SENSITIVE"
-	# FIXME exception case: when env | grep filter got 2 or more lines
+    # FIXME exception case: when env | grep filter got 2 or more lines
     for var in $(env | sort | grep -E "(${CUSTOM_VARS_FRAGMENT})" | cut -d = -f1); do
         var_name="$var"
         OLD_IFS=$IFS
@@ -299,13 +307,13 @@ show_env() {
             fi
             continue
         fi
-        echo "$var_name=${!var_name}"
+        echo "$var_name=${!var_name}" | tee -a "$full_conf_file"
     done
     if [[ "$SHOW_SENSITIVE" == "true" ]]; then
         print_banner "[FORGE] [$TARGET_ENV] SHOWING SENSITIVE DATA"
         for sensitive in "${SENSITIVE_VARS[@]}"; do
             var_name="$sensitive"
-            echo "[SENSITIVE] $var_name=${!var_name}"
+            echo "$var_name=${!var_name}" | tee -a "$full_conf_file"
         done
     fi
 

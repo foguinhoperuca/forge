@@ -185,6 +185,13 @@ terraform_app_path_opt() {
     git submodule update --init --recursive
 
     cd -
+
+    # TODO install the binary along side with services in OS
+    # sudo ln -sf "${APP_PATH_DOCUMENT_ROOT}/forge/resources/templates/systemd/db-backup.service" "/etc/systemd/system/db-backup_${FORGE_SYSTEM_ACRONYM}@.service"
+    # sudo ln -sf "${APP_PATH_DOCUMENT_ROOT}/forge/resources/templates/systemd/db-backup.timer" "/etc/systemd/system/db-backup_${FORGE_SYSTEM_ACRONYM}@.timer"
+    # TODO remove the path to binary when unset symlink?
+    sudo ln -sf "${APP_PATH_DOCUMENT_ROOT}/mount_etna.sh" "/usr/local/bin/${FORGE_SYSTEM_ACRONYM}.sh"
+
     echo "${NOW}" > $APP_PATH_UPSTREAM/deployment_datetime.txt
 }
 

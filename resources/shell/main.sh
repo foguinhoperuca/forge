@@ -62,17 +62,21 @@ erupt() {
     case $1 in
         "show")
             local MAIN_SHOW_SENSITIVE=false
+            local MAIN_PERSIST=false
             local MAIN_DO_BREAK=false
             shift
             OPTIND=1
-            while getopts ":pbh" opt "$@"; do
+            while getopts ":spbh" opt "$@"; do
                 case ${opt} in
                     h )
                         show_help "$@"
                         exit 0
                         ;;
-                    p )
+                    s )
                         MAIN_SHOW_SENSITIVE=true
+                        ;;
+                    p )
+                        MAIN_PERSIST=true
                         ;;
                     b )
                         MAIN_DO_BREAK=true
@@ -86,7 +90,7 @@ erupt() {
                         ;;
                 esac
             done
-            show_env $MAIN_SHOW_SENSITIVE $MAIN_DO_BREAK
+            show_env $MAIN_SHOW_SENSITIVE $MAIN_PERSIST $MAIN_DO_BREAK
             shift $((OPTIND -1))
             ;;
         "unenv")
