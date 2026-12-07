@@ -48,12 +48,14 @@ db_disaster_recovery() {
     local jobs="${DB_JOBS:-4}"
 
     local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}"
+    local BACKUP_MNT="/mnt/backups/postgresql/${server_hostname}/${db}"
     local -a scope=()
     local prefix="full"
     if [[ $action_type == partial ]]; then
         scope=(-n "$schema")
         prefix="partial_${schema}"
         TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}/${schema}"
+        BACKUP_MNT="/mnt/backups/postgresql/${server_hostname}/${db}/${schema}"
     fi
 
     # TODO validate TARGET_DIR and implement correct logic to do the backup and backup pg_hba.conf & others
@@ -75,12 +77,14 @@ db_disaster_recovery() {
     case $action in
         backup)
             mkdir -p "$TARGET_DIR" || return 1
+            mkdir -p "$BACKUP_MNT" || return 1
             local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
             local dest="${TARGET_DIR}/${prefix}_${ts}.bak"
 
             echo "[FORGE] EXECUTING $action $action_type to $dest"
 
             "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" || { rm -f "$dest"; return 1; }   # don't leave a broken dump behind
+            [[ ! -z "$dest" ]] && cp "$dest" "$BACKUP_MNT"
             ;;
         restore)
             # Use DB_BACKUP_FILE if given, otherwise the newest matching dump
