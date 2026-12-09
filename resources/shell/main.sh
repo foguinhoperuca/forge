@@ -212,7 +212,9 @@ erupt() {
                     db_disaster_recovery "backup" "full" "$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME"
                     ;;
                 "partial")
-                    for conf_file in deployment_conf/db_disaster_recovery_jobs/*.conf; do
+                    print_banner "[FORGE] Starting PARTIAL Backup using FORGE_PATH ${FORGE_PATH}"
+
+                    for conf_file in "${FORGE_PATH}"/../../../deployment_conf/db_disaster_recovery_jobs/*.conf; do
                         [[ -f "$conf_file" ]] || continue
 
                         # TODO implement read all other vars from .conf file
