@@ -141,46 +141,46 @@ terraform_app_path_etc() {
 terraform_app_path_opt() {
     set -eu
 
-    echo ""
-    echo "|---------------------------|"
-    echo "| Terraforming APP_PATH_OPT |"
-    echo "|---------------------------|"
-    echo "$APP_PATH_OPT"
+    print_banner "Terraforming APP_PATH_OPT -> $APP_PATH_OPT"
     sudo rm -rf "${APP_PATH_OPT:?}"
-    sudo mkdir -p $APP_PATH_WORKTREE
-    sudo chown -R $TARGET_SERVER_USER:$TARGET_SERVER_USER /opt/${FORGE_SYSTEM_ACRONYM}/
+    sudo mkdir -p "$APP_PATH_WORKTREE"
+    sudo chown -R "${TARGET_SERVER_USER}:${TARGET_SERVER_USER}" /opt/"${FORGE_SYSTEM_ACRONYM}"/
 
-    ln -s $APP_PATH_ORIGIN_EDGE $APP_PATH_WORKTREE/edge
+    print_banner "[FORGE] Preparing EDGE"
+    ln -s "${APP_PATH_ORIGIN_EDGE}" "${APP_PATH_WORKTREE}"/edge
     # TODO test creation forge in bare.git
     cd $APP_PATH_WORKTREE/edge
     git submodule update --init --recursive
     cd -
 
-    git init --bare $APP_PATH_BARE
-    cd $APP_PATH_BARE && git config receive.advertisePushOptions true
-    rm $APP_PATH_BARE/hooks/*
-    ln -s $APP_PATH_WORKTREE/edge/.credentials/.mise-en-place.conf $APP_PATH_BARE/hooks/.mise-en-place.conf
-    ln -s $APP_PATH_WORKTREE/edge/mount_etna.sh $APP_PATH_BARE/hooks/mount_etna.sh
+    print_banner "[FORGE] Preparing BARE"
+    git init --bare "$APP_PATH_BARE"
+    cd "$APP_PATH_BARE" && git config receive.advertisePushOptions true
+    rm "$APP_PATH_BARE"/hooks/*
+    ln -s "$APP_PATH_WORKTREE"/edge/.credentials/.mise-en-place.conf "$APP_PATH_BARE"/hooks/.mise-en-place.conf
+    ln -s "$APP_PATH_WORKTREE"/edge/mount_etna.sh "$APP_PATH_BARE"/hooks/mount_etna.sh
     # TODO test creation forge in bare.git
-    ln -s $APP_PATH_WORKTREE/edge/forge $APP_PATH_BARE/hooks/forge
+    ln -s "$APP_PATH_WORKTREE"/edge/forge "$APP_PATH_BARE"/hooks/forge
 
+    print_banner "[FORGE] Preparing DOCUMENT_ROOT"
     for env_available in ${ENVS_AVAILABLE[@]};
     do
         if [[ "$env_available" != @(edge|upstream) ]]
         then
-            mkdir $APP_PATH_WORKTREE/$env_available
+            mkdir "$APP_PATH_WORKTREE"/"$env_available"
         fi
     done
     # TODO on deploy set correct APP_PATH_WORKTREE/TARGET_ENV for $APP_PATH_DOCUMENT_ROOT
-    ln -s $APP_PATH_UPSTREAM $APP_PATH_DOCUMENT_ROOT
+    ln -s "$APP_PATH_UPSTREAM" "$APP_PATH_DOCUMENT_ROOT"
 
+    print_banner "[FORGE] Preparing UPSTREAM"
     git -c credential.helper='!f() { sleep 1; echo "password=${GIT_PASSWORD}"; }; f' clone --recurse-submodules "${GIT_PROTOCOL}${GIT_USER}@${GIT_BASE_URL}/${FORGE_SYSTEM_BASE_DNS}.git" $APP_PATH_UPSTREAM
-    cd $APP_PATH_UPSTREAM && git config credential.helper store
-    git fetch -a $APP_PATH_UPSTREAM
-    git checkout -b $GIT_BRANCH origin/$GIT_BRANCH
-    git remote add deployment file://$APP_PATH_BARE
-    git push deployment $GIT_BRANCH
-    ln -s $APP_PATH_WORKTREE/edge/git-hooks/post-receive $APP_PATH_BARE/hooks/post-receive
+    cd "$APP_PATH_UPSTREAM" && git config credential.helper store
+    git fetch -a "$APP_PATH_UPSTREAM"
+    [[ "$GIT_BRANCH" != "master" ]] && git checkout -b "$GIT_BRANCH" origin/"$GIT_BRANCH"
+    git remote add deployment file://"$APP_PATH_BARE"
+    git push deployment "$GIT_BRANCH"
+    ln -s "$APP_PATH_WORKTREE"/edge/git-hooks/post-receive $APP_PATH_BARE/hooks/post-receive
 
     git submodule update --init --recursive
 
