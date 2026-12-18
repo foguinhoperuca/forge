@@ -580,9 +580,27 @@ deploy() {
     complement_deploy
 }
 
+complement_listen_button() {
+    FORGE_DRY_RUN=${FORGE_DRY_RUN:-1}
+
+    if [[ "${FORGE_DRY_RUN}" == "1" ]]; then
+        print_banner "[FORGE] NO CUSTOM function implemented in project to deploy."
+    else
+        print_banner "[FORGE] Running default deploy function..."
+        deploy
+    fi
+}
+
 listen_button() {
-    PORT="/dev/launch_button"
-    AUDIO_FILE="${HOME}/countdown.wav"
+    FORGE_DEBUG=${DEBUG:-1}
+    local LAUNCH_FUNCTION=${1:-"complement_listen_button"}
+    local PORT="/dev/launch_button"
+    local AUDIO_FILE="${HOME}/countdown.wav"
+
+    [[ "$FORGE_DEBUG" == "1" ]] && printf "LAUNCH_FUNCTION -> %s :: PORT -> %s :: AUDIO_FILE -> %s" "$LAUNCH_FUNCTION" "$PORT" "$AUDIO_FILE"
+    # echo "------"
+    # printf "LAUNCH_FUNCTION -> %s :: PORT -> %s :: AUDIO_FILE -> %s" "$LAUNCH_FUNCTION" "PORT" "AUDIO_FILE"
+    # echo "------"
 
     if [ ! -e "$PORT" ]; then
         echo "Device $PORT not found."
@@ -604,6 +622,7 @@ listen_button() {
             # PUT YOUR COMMAND OR FUNCTION HERE. EXAMPLE:
             # deploy
             # ====================================================
+            $LAUNCH_FUNCTION
 
             # Clean accidental clicks
             dd if="$PORT" iflag=nonblock of=/dev/null 2>/dev/null
