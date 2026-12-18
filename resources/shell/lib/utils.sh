@@ -248,3 +248,10 @@ get_passbolt_resource_ids() {
     done <<< "$KEYS"
     [[ "$FORGE_DEBUG" == "1" ]] && echo "----------------------------------------------------- </RESULT>  ------------------------------------------------------"
 }
+
+generate_audio() {
+    local MSG=${1:-"Be ready: here we go in... Three... Two... One... Launching!"}
+    local FILENAME=${2:-"$HOME/countdown.wav"} # FIXME set correct path of forge
+
+    espeak-ng -v en-gb -s 135 -p 35 -g 12 -w "$FILENAME" "$MSG"
+}

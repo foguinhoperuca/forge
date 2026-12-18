@@ -1,3 +1,5 @@
+# Generic template to use the service of backup for each project
+
 [Unit]
 Description=PostgreSQL Backup Job (%i)
 After=network-online.target postgresql.service

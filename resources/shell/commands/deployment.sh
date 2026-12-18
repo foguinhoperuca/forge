@@ -579,3 +579,34 @@ deploy() {
 
     complement_deploy
 }
+
+listen_button() {
+    PORT="/dev/launch_button"
+    AUDIO_FILE="${HOME}/countdown.wav"
+
+    if [ ! -e "$PORT" ]; then
+        echo "Device $PORT not found."
+        exit 1
+    fi
+
+    stty -F "$PORT" 115200 raw -echo
+    echo "Listening for deploy button presses on $PORT..."
+
+    while IFS= read -r line < "$PORT"; do
+        command=$(echo "$line" | tr -d '\r')
+
+        if [ "$command" = "LAUNCH" ]; then
+            echo "[$(date '+%H:%M:%S')] Deploy button pressed! Starting countdown..."
+            [ -f "$AUDIO_FILE" ] && paplay "$AUDIO_FILE"
+
+            echo "[$(date '+%H:%M:%S')] Executing deploy..."
+            # ====================================================
+            # PUT YOUR COMMAND OR FUNCTION HERE. EXAMPLE:
+            # deploy
+            # ====================================================
+
+            # Clean accidental clicks
+            dd if="$PORT" iflag=nonblock of=/dev/null 2>/dev/null
+        fi
+    done
+}

@@ -1,0 +1,18 @@
+# Concrete service created to use button
+
+[Unit]
+Description=Deploy Launch Button Service (NodeMCU ESP8266)
+BindsTo=dev-launch_button.device
+After=dev-launch_button.device sound.target
+
+[Service]
+Type=simple
+User=$USER
+Environment="XDG_RUNTIME_DIR=/run/user/$(id -u)"
+# FIXME Enviroment must catch the -/etc/<project>/.all.conf
+ExecStart=/user/local/bin/forge.sh launch
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

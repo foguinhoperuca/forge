@@ -184,6 +184,9 @@ erupt() {
         "terraform")
             terraform "$2"
             ;;
+        "launch")
+            listen_button
+            ;;
         "genesis")
             genesis
             ;;

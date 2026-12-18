@@ -1,0 +1,4 @@
+SUBSYSTEM=="tty", ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", SYMLINK+="launch_button", TAG+="systemd", ENV{SYSTEMD_WANTS}="launch-button.service"
+
+# TO APPLY
+# sudo udevadm control --reload-rules && sudo udevadm trigger
