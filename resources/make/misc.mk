@@ -140,11 +140,11 @@ doc-plantuml:
 	plantuml -charset UTF-8 -o build/ $(DIAGRAM)
 
 AUDIOFILE ?= "deployment_conf/countdown.wav"
-COUNTDOWN_MESSAGE ?= "Deploying in 3.. 2.. 1.. now!!"
+COUNTDOWN_MESSAGE ?= "DISPARANDO em 3.. 2.. 1.. AGORA!! BOOOM!!"
 create-countdown:
 	@clear
 	@date
-	espeak-ng -v en-gb -s 135 -p 35 -g 12 -w $(AUDIOFILE) $(COUNTDOWN_MESSAGE)
+	espeak-ng -v pt-br -s 135 -p 35 -g 12 -w $(AUDIOFILE) $(COUNTDOWN_MESSAGE)
 
 # deploy-apache-conf:
 # 	@echo "|+-------------+|"
