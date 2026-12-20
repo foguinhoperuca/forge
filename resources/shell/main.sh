@@ -208,7 +208,6 @@ erupt() {
             esac
             ;;
         "db_disaster")
-            # TODO implement it!
             case $2 in
                 "full")
                     # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"

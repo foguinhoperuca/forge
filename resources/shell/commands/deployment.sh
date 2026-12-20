@@ -518,10 +518,7 @@ deploy_db() {
 }
 
 complement_deploy() {
-    echo ""
-    echo "|---------------------------|"
-    echo "| [FORGE] COMPLEMENT Deploy |"
-    echo "|---------------------------|"
+    print_banner "[FORGE] COMPLEMENT Deploy"
 }
 
 deploy() {
@@ -594,13 +591,10 @@ complement_listen_button() {
 listen_button() {
     FORGE_DEBUG=${DEBUG:-1}
     local LAUNCH_FUNCTION=${1:-"complement_listen_button"}
-    local PORT="/dev/launch_button"
-    local AUDIO_FILE="${HOME}/countdown.wav"
+    local PORT=${2:-"/dev/launch_button"}
+    local AUDIO_FILE=${3:-"${APP_PATH_DOCUMENT_ROOT}/deployment_conf/countdown.wav"}
 
     [[ "$FORGE_DEBUG" == "1" ]] && printf "LAUNCH_FUNCTION -> %s :: PORT -> %s :: AUDIO_FILE -> %s" "$LAUNCH_FUNCTION" "$PORT" "$AUDIO_FILE"
-    # echo "------"
-    # printf "LAUNCH_FUNCTION -> %s :: PORT -> %s :: AUDIO_FILE -> %s" "$LAUNCH_FUNCTION" "PORT" "AUDIO_FILE"
-    # echo "------"
 
     if [ ! -e "$PORT" ]; then
         echo "Device $PORT not found."
@@ -609,7 +603,6 @@ listen_button() {
 
     stty -F "$PORT" 115200 raw -echo
     echo "Listening for deploy button presses on $PORT..."
-
     while IFS= read -r line < "$PORT"; do
         command=$(echo "$line" | tr -d '\r')
 
@@ -617,11 +610,7 @@ listen_button() {
             echo "[$(date '+%H:%M:%S')] Deploy button pressed! Starting countdown..."
             [ -f "$AUDIO_FILE" ] && paplay "$AUDIO_FILE"
 
-            echo "[$(date '+%H:%M:%S')] Executing deploy..."
-            # ====================================================
-            # PUT YOUR COMMAND OR FUNCTION HERE. EXAMPLE:
-            # deploy
-            # ====================================================
+            echo "[$(date '%Y-%m-%dT%H-%M-%S')] Executing deploy with function: ${LAUNCH_FUNCTION} ..."
             $LAUNCH_FUNCTION
 
             # Clean accidental clicks
