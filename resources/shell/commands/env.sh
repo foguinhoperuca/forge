@@ -78,6 +78,7 @@ set_vars() {
     export APP_PATH_CREDENTIALS_GENERATED_OUTPUT="output_secrets"
     export APP_PATH_CREDENTIALS_GENERATED_INPUT=".credentials/secure"
     export APP_PATH_BASE_DB_BACKUP="/var/backups/postgresql"
+    export APP_PATH_BASE_DB_BACKUP_SYNC="/mnt/backups/postgresql"
 
     IFS='|'
     JOINED_ENVS="|${WORKFLOW_ENVS_AVAILABLE[*]}|"

@@ -47,15 +47,21 @@ db_disaster_recovery() {
 
     local jobs="${DB_JOBS:-4}"
 
-    local TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}"
-    local BACKUP_MNT="/mnt/backups/postgresql/${server_hostname}/${db}"
+    local BASE_TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}"
+    local BASE_BACKUP_MNT="${APP_PATH_BASE_DB_BACKUP_SYNC}/${server_hostname}"
+    
+    # local TARGET_DIR="${BASE_TARGET_DIR}/${db}"
+    # local BACKUP_MNT="${BASE_BACKUP_MNT}/${db}"
     local -a scope=()
     local prefix="full"
+    local SCOPE_FOLDER="${db}"
     if [[ $action_type == partial ]]; then
         scope=(-n "$schema")
-        prefix="partial_${schema}"
-        TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}/${schema}"
-        BACKUP_MNT="/mnt/backups/postgresql/${server_hostname}/${db}/${schema}"
+        prefix="partial"
+        SCOPE_FOLDER="${db}/${schema}"
+        
+        # TARGET_DIR="${BASE_TARGET_DIR}/${db}/${schema}"
+        # BACKUP_MNT="${BASE_BACKUP_MNT}/${db}/${schema}"
     fi
 
     # TODO validate TARGET_DIR and implement correct logic to do the backup and backup pg_hba.conf & others
@@ -66,6 +72,7 @@ db_disaster_recovery() {
         echo "server_hostname -> ${server_hostname}"
         echo "schema          -> ${schema}"
         echo "DB_JOBS         -> ${DB_JOBS}"
+        echo "SCOPE_FOLDER    -> ${SCOPE_FOLDER}"
         echo "TARGET_DIR      -> ${TARGET_DIR}"
         echo "jobs            -> ${jobs}"
         echo "prefix          -> ${prefix}"
@@ -76,15 +83,19 @@ db_disaster_recovery() {
 
     case $action in
         backup)
-            mkdir -p "$TARGET_DIR" || return 1
-            mkdir -p "$BACKUP_MNT" || return 1
+            # mkdir -p "$TARGET_DIR" || return 1
+            # mkdir -p "$BACKUP_MNT" || return 1
+            mkdir -p "${BASE_TARGET_DIR}/${SCOPE_FOLDER}" || return 1
+            mkdir -p "${BASE_BACKUP_MNT}/${SCOPE_FOLDER}" || return 1
             local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
-            local dest="${TARGET_DIR}/${prefix}_${ts}.bak"
+            local dest="${BASE_TARGET_DIR}/${SCOPE_FOLDER}/${prefix}_${ts}.bak"
 
             echo "[FORGE] EXECUTING $action $action_type to $dest"
 
             "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" || { rm -f "$dest"; return 1; }   # don't leave a broken dump behind
+            # TODO implement as rsync
             [[ ! -z "$dest" ]] && cp "$dest" "$BACKUP_MNT"
+            pg_dumpall "${conn[@]}" --globals-only -f "${BASE_TARGET_DIR}/roles_and_users_${ts}.bak"
             ;;
         restore)
             # Use DB_BACKUP_FILE if given, otherwise the newest matching dump
@@ -102,6 +113,18 @@ db_disaster_recovery() {
 
 db_pg_dump_roles_users() {
     echo "TODO implement it with pg_dumpall --globals-only"
+
+    local host="${5:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
+    local port="${6:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
+    local db="${7:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
+    local user="${8:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
+    local -a pw=()
+    [[ -z $PGPASSFILE ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
+    local -a conn=(-U "$user" -w -h "$host" -p "$port" -d "$db")
+
+    # pg_dumpall -h localhost -U postgres --globals-only -f roles_and_users.sql
+    pg_dumpall "${conn[@]}" --globals-only -f roles_and_users.sql
+    
 }
 
 db_backup_os_packages() {
@@ -155,6 +178,8 @@ db_backup_incremental() {
 
 db_pgconf() {
     echo "TODO separate main confs"
+    CONF_FILE_PATH=$(sudo -u postgres psql -t -P format=unaligned -c "SHOW config_file;")
+    
     # postgresql.conf
     # max_wal_size
     # min_wal_size
