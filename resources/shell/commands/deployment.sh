@@ -578,6 +578,9 @@ deploy() {
 }
 
 complement_listen_button() {
+    # Complement the execution of listen_button and be intended to be rewrited in mount_etna.sh. If not defined, will execute the deploy function implemented in FORGE.
+    # FORGE_DRY_RUN N/A :: Dry-run execution. Defaults to 1 and to execute any code. Otherwise (FORGE_DRY_RUN=0) execute the FORGE's deploy function.
+
     FORGE_DRY_RUN=${FORGE_DRY_RUN:-1}
 
     if [[ "${FORGE_DRY_RUN}" == "1" ]]; then
@@ -589,7 +592,13 @@ complement_listen_button() {
 }
 
 listen_button() {
-    FORGE_DEBUG=${DEBUG:-1}
+    # Always listen a serial port to receive a command and execute a script. It is intended to hear the "launch button" hardware and execute a deploy script. Could be customized with implementaion of complement_listen_button function implemented into mount_etna.sh
+    # [OPTIONAL]  $1  :: LAUNCH_FUNCTION -> complementary function to run. Defaults to complement_listen_button
+    # [OPTIONAL]  $2  :: PORT -> serial port to listen. Default to udev rule /dev/launch_button
+    # [OPTIONAL]  $3  :: AUDIO_FILE ->  audio file used before the execution
+    # [OPTIONAL]  N/A :: FORGE_DEBUG -> for debug code purpose
+
+    FORGE_DEBUG=${FORGE_DEBUG:-0}
     local LAUNCH_FUNCTION=${1:-"complement_listen_button"}
     local PORT=${2:-"/dev/launch_button"}
     local AUDIO_FILE=${3:-"${APP_PATH_DOCUMENT_ROOT}/deployment_conf/countdown.wav"}
