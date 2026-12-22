@@ -111,6 +111,135 @@ db_disaster_recovery() {
     esac
 }
 
+rotate_gfs_backup() {
+	local backup_file=${1:-""}
+	[[ ! -s "$backup_file" ]] && return 1
+
+	local keep_daily="${2:-7}"       # Default: keep 7 daily backups
+    local keep_weekly="${3:-4}"      # Default: keep 4 weekly backups (Sunday)
+    local keep_monthly="${4:-12}"    # Default: keep 12 monthly backups (1st of month)
+
+	local base_dir
+	base_dir="$(dirname "$backup_file")"
+	local filename
+	filename="$(basename "$backup_file")"
+	local day_of_week
+	day_of_week="$(date +%u)"   # 1=Monday ... 7=Sunday
+    local day_of_month
+    day_of_month="$(date +%d)"  # 01..31
+
+	# 1. Create GFS subdirectories inside <SCHEMA> folder
+    mkdir -p "$base_dir/daily" "$base_dir/weekly" "$base_dir/monthly"
+
+    # 2. Daily (Son): Always link into daily/
+    ln -f "$backup_file" "$base_dir/daily/$filename"
+
+    # 3. Weekly (Father): Link on Sundays (day 7)
+    if [[ "$day_of_week" == "7" ]]; then
+        ln -f "$backup_file" "$base_dir/weekly/$filename"
+    fi
+
+    # 4. Monthly (Grandfather): Link on the 1st of the month
+    if [[ "$day_of_month" == "01" ]]; then
+        ln -f "$backup_file" "$base_dir/monthly/$filename"
+    fi
+
+    # 5. Remove the raw staging file in <SCHEMA>/ so only GFS tiers manage retention
+    rm -f "$backup_file"
+
+	# 6. Prune old files per tier (keeps the N newest files safely regardless of missed days)
+    prune_tier() {
+        local tier_dir="$1"
+        local keep_count="$2"
+
+        # List files newest-first, skip the top $keep_count, and delete the rest
+        mapfile -t old_files < <(ls -1t "$tier_dir"/partil_*.bak 2>/dev/null | tail -n +"$((keep_count + 1))")
+        if (( ${#old_files[@]} > 0 )); then
+            rm -f "${old_files[@]}"
+        fi
+    }
+
+    prune_tier "$base_dir/daily"   "$keep_daily"
+    prune_tier "$base_dir/weekly"  "$keep_weekly"
+    prune_tier "$base_dir/monthly" "$keep_monthly"
+}
+
+rotate_and_sync_backup() {
+    local local_file="$1"
+    local remote_root="${2:-/mnt/backups/postgresql}"
+    local local_keep_days="${3:-7}"     # Local disk: keep 7 daily backups
+    local remote_daily="${4:-7}"        # 7 daily
+    local remote_weekly="${5:-4}"       # 4 weekly (Sunday)
+    local remote_monthly="${6:-12}"     # 12 monthly (1st of month)
+
+    # 1. Validate the newly created dump file
+    if [[ ! -s "$local_file" ]]; then
+        echo "ERROR: Backup file '$local_file' is missing or empty." >&2
+        return 1
+    fi
+
+    # Helper function to prune files older than N newest per folder
+    prune_tier() {
+        local tier_dir="$1"
+        local keep_count="$2"
+        local -a old_files=()
+
+        if (( keep_count <= 0 )); then
+            rm -f "$tier_dir"/partil_*.bak 2>/dev/null
+            return 0
+        fi
+
+        mapfile -t old_files < <(ls -1t "$tier_dir"/partil_*.bak 2>/dev/null | tail -n +"$((keep_count + 1))")
+        if (( ${#old_files[@]} > 0 )); then
+            rm -f "${old_files[@]}"
+        fi
+    }
+
+    local local_dir filename rel_path remote_dir
+    local_dir="$(dirname "$local_file")"
+    filename="$(basename "$local_file")"
+
+    # Extract relative path after /var/backups/postgresql/ -> <HOSTNAME>/<DATABASE_NAME>/<SCHEMA>
+    rel_path="${local_dir#/var/backups/postgresql/}"
+    remote_dir="${remote_root}/${rel_path}"
+
+    local day_of_week day_of_month
+    day_of_week="$(date +%u)"   # 1=Monday ... 7=Sunday
+    day_of_month="$(date +%d)"  # 01..31
+
+    # =========================================================================
+    # STAGE 1: Offsite Copy & Full GFS Rotation on REMOTE Mount (/mnt/...)
+    # =========================================================================
+    if mountpoint -q "$remote_root" || [[ -d "$remote_root" ]]; then
+        mkdir -p "$remote_dir/daily" "$remote_dir/weekly" "$remote_dir/monthly"
+
+        # Copy over the network ONCE into daily/
+        if cp -f "$local_file" "$remote_dir/daily/$filename"; then
+            # Copy locally within the remote share for weekly/monthly tiers
+            [[ "$day_of_week" == "7" ]]   && cp -f "$remote_dir/daily/$filename" "$remote_dir/weekly/$filename"
+            [[ "$day_of_month" == "01" ]] && cp -f "$remote_dir/daily/$filename" "$remote_dir/monthly/$filename"
+
+            prune_tier "$remote_dir/daily"   "$remote_daily"
+            prune_tier "$remote_dir/weekly"  "$remote_weekly"
+            prune_tier "$remote_dir/monthly" "$remote_monthly"
+        else
+            echo "WARNING: Failed to copy '$filename' to '$remote_dir'. Keeping local copy safe." >&2
+        fi
+    else
+        echo "WARNING: Remote mount '$remote_root' is unavailable. Skipping offsite sync." >&2
+    fi
+
+    # =========================================================================
+    # STAGE 2: Short 7-Day Local Retention on Database Disk (/var/backups/...)
+    # =========================================================================
+    mkdir -p "$local_dir/daily"
+    ln -f "$local_file" "$local_dir/daily/$filename"
+    rm -f "$local_file"
+
+    prune_tier "$local_dir/daily" "$local_keep_days"
+}
+
+
 db_pg_dump_roles_users() {
     echo "TODO implement it with pg_dumpall --globals-only"
 
