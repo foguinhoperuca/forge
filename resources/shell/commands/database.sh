@@ -15,7 +15,8 @@ db_script() {
 }
 
 db_disaster_recovery() {
-    # Run an backup or restoration of determined db. Backup logic is the hierarchy: /var/backups/postgresql/${DB_HOSTNAME}/${DB_DBNM}/${DB_SCHEMA}
+    # Run a backup or restoration of determined db.
+    # Hierarchy: ${APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}[/${schema}]/daily/<prefix>_<ts>.bak
     # [MANDATORY] $1 action             :: choose between [backup | restore]. Default: backup
     # [MANDATORY] $2 action_type        :: choose between [full | partial]. If partial, you should set the schema or it uses the default. Default: full
     # [MANDATORY] $3 server_hostname    :: specific name used in in the hierarchy
@@ -36,72 +37,87 @@ db_disaster_recovery() {
         return 1
     fi
 
-    local schema="${4:-$FORGE_SYSTEM_NAME}"  # FIXME: could be FORGE_SYSTEM_ACRONYM (see env.sh:L51)
+    local schema="${4:-$FORGE_SYSTEM_NAME}"
     local host="${5:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
     local port="${6:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
     local db="${7:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
     local user="${8:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
     local -a pw=()
-    [[ -z $PGPASSFILE ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
+    [[ -z ${PGPASSFILE:-} ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
     local -a conn=(-U "$user" -w -h "$host" -p "$port" -d "$db")
 
     local jobs="${DB_JOBS:-4}"
+    local local_root="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}"
+    local remote_root="${APP_PATH_BASE_DB_BACKUP_SYNC:-/mnt/backups/postgresql}"
 
-    local BASE_TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}/${server_hostname}"
-    local BASE_BACKUP_MNT="${APP_PATH_BASE_DB_BACKUP_SYNC}/${server_hostname}"
-    
-    # local TARGET_DIR="${BASE_TARGET_DIR}/${db}"
-    # local BACKUP_MNT="${BASE_BACKUP_MNT}/${db}"
+    local BASE_TARGET_DIR="${local_root}/${server_hostname}"
     local -a scope=()
     local prefix="full"
     local SCOPE_FOLDER="${db}"
+
     if [[ $action_type == partial ]]; then
-        scope=(-n "$schema")
+        scope=(-n "$schema" -b)   # -b ensures Large Objects (BLOBs) are included in partial dumps
         prefix="partial"
         SCOPE_FOLDER="${db}/${schema}"
-        
-        # TARGET_DIR="${BASE_TARGET_DIR}/${db}/${schema}"
-        # BACKUP_MNT="${BASE_BACKUP_MNT}/${db}/${schema}"
     fi
 
-    # TODO validate TARGET_DIR and implement correct logic to do the backup and backup pg_hba.conf & others
-    if [[ "$FORGE_DEBUG" == "1" ]]; then
+    local TARGET_DIR="${BASE_TARGET_DIR}/${SCOPE_FOLDER}"
+
+    if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
         print_banner "[FORGE] Debugging variables"
         echo "action          -> ${action}"
         echo "action_type     -> ${action_type}"
         echo "server_hostname -> ${server_hostname}"
         echo "schema          -> ${schema}"
-        echo "DB_JOBS         -> ${DB_JOBS}"
         echo "SCOPE_FOLDER    -> ${SCOPE_FOLDER}"
         echo "TARGET_DIR      -> ${TARGET_DIR}"
         echo "jobs            -> ${jobs}"
         echo "prefix          -> ${prefix}"
         echo "conn[@]         -> ${conn[*]}"
         echo "scope[@]        -> ${scope[*]}"
-        [[ "$FORGE_DRY_RUN" == "1" ]] && return 0
+        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && return 0
     fi
 
     case $action in
         backup)
-            # mkdir -p "$TARGET_DIR" || return 1
-            # mkdir -p "$BACKUP_MNT" || return 1
-            mkdir -p "${BASE_TARGET_DIR}/${SCOPE_FOLDER}" || return 1
-            mkdir -p "${BASE_BACKUP_MNT}/${SCOPE_FOLDER}" || return 1
+            mkdir -p "$TARGET_DIR" || return 1
             local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
-            local dest="${BASE_TARGET_DIR}/${SCOPE_FOLDER}/${prefix}_${ts}.bak"
 
+            # 1. Database (full or partial) dump
+            local dest="${TARGET_DIR}/${prefix}_${ts}.bak"
             echo "[FORGE] EXECUTING $action $action_type to $dest"
+            "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" \
+                || { rm -f "$dest"; return 1; }
 
-            "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" || { rm -f "$dest"; return 1; }   # don't leave a broken dump behind
-            # TODO implement as rsync
-            [[ ! -z "$dest" ]] && cp "$dest" "$BACKUP_MNT"
-            pg_dumpall "${conn[@]}" --globals-only -f "${BASE_TARGET_DIR}/roles_and_users_${ts}.bak"
+            pg_restore --list "$dest" > /dev/null \
+                || { rm -f "$dest"; return 1; }
+
+            rotate_and_sync_backup "$dest" "$remote_root" "$local_root"
+
+            # 2. Cluster-wide roles & users dump (rotated using the exact same GFS function!)
+            local roles_dest="${BASE_TARGET_DIR}/roles_and_users_${ts}.sql"
+            "${pw[@]}" pg_dumpall -U "$user" -w -h "$host" -p "$port" --globals-only -f "$roles_dest" \
+                || { rm -f "$roles_dest"; return 1; }
+
+            rotate_and_sync_backup "$roles_dest" "$remote_root" "$local_root"
+
+            # 3. Optional: PostgreSQL config directory archive (if running on the DB host)
+            if [[ -d /etc/postgresql ]]; then
+                local conf_dest="${BASE_TARGET_DIR}/conf_${ts}.tar.gz"
+                if tar -czf "$conf_dest" /etc/postgresql/ 2>/dev/null; then
+                    rotate_and_sync_backup "$conf_dest" "$remote_root" "$local_root"
+                else
+                    rm -f "$conf_dest"
+                fi
+            fi
             ;;
+
         restore)
-            # Use DB_BACKUP_FILE if given, otherwise the newest matching dump
             local dest="${DB_BACKUP_FILE:-}"
             if [[ -z $dest ]]; then
-                local -a files=("${TARGET_DIR}/${prefix}_"*.bak)   # ISO timestamps sort chronologically
+                # Look inside daily/ first, fallback to TARGET_DIR root
+                local -a files=("${TARGET_DIR}/daily/${prefix}_"*.bak)
+                [[ -f "${files[0]}" ]] || files=("${TARGET_DIR}/${prefix}_"*.bak)
                 dest="${files[-1]}"
             fi
             [[ -f $dest ]] || { print_banner "No backup file found: ${dest}" >&2; return 1; }
@@ -111,101 +127,93 @@ db_disaster_recovery() {
     esac
 }
 
-rotate_gfs_backup() {
-	local backup_file=${1:-""}
-	[[ ! -s "$backup_file" ]] && return 1
-
-	local keep_daily="${2:-7}"       # Default: keep 7 daily backups
-    local keep_weekly="${3:-4}"      # Default: keep 4 weekly backups (Sunday)
-    local keep_monthly="${4:-12}"    # Default: keep 12 monthly backups (1st of month)
-
-	local base_dir
-	base_dir="$(dirname "$backup_file")"
-	local filename
-	filename="$(basename "$backup_file")"
-	local day_of_week
-	day_of_week="$(date +%u)"   # 1=Monday ... 7=Sunday
-    local day_of_month
-    day_of_month="$(date +%d)"  # 01..31
-
-	# 1. Create GFS subdirectories inside <SCHEMA> folder
-    mkdir -p "$base_dir/daily" "$base_dir/weekly" "$base_dir/monthly"
-
-    # 2. Daily (Son): Always link into daily/
-    ln -f "$backup_file" "$base_dir/daily/$filename"
-
-    # 3. Weekly (Father): Link on Sundays (day 7)
-    if [[ "$day_of_week" == "7" ]]; then
-        ln -f "$backup_file" "$base_dir/weekly/$filename"
-    fi
-
-    # 4. Monthly (Grandfather): Link on the 1st of the month
-    if [[ "$day_of_month" == "01" ]]; then
-        ln -f "$backup_file" "$base_dir/monthly/$filename"
-    fi
-
-    # 5. Remove the raw staging file in <SCHEMA>/ so only GFS tiers manage retention
-    rm -f "$backup_file"
-
-	# 6. Prune old files per tier (keeps the N newest files safely regardless of missed days)
+rotate_and_sync_backup() {
+    # Generalized tier pruner: matches any file sharing the same "<prefix>_" and ".<ext>"
+    # Example: "full_2026-12-28T13-00-00.bak" -> matches "full_*.bak"
+    #          "roles_and_users_2026-12-28T13-00-00.sql" -> matches "roles_and_users_*.sql"
+    #          "conf_2026-12-28T13-00-00.tar.gz" -> matches "conf_*.tar.gz"
     prune_tier() {
         local tier_dir="$1"
         local keep_count="$2"
+        local glob_pattern="$3"
+        local -a old_files=()
 
-        # List files newest-first, skip the top $keep_count, and delete the rest
-        mapfile -t old_files < <(ls -1t "$tier_dir"/partil_*.bak 2>/dev/null | tail -n +"$((keep_count + 1))")
-        if (( ${#old_files[@]} > 0 )); then
+        # Enable nullglob locally so unmatched globs expand to empty instead of literal strings
+        shopt -s nullglob
+        local -a all_matches=("$tier_dir"/$glob_pattern)
+        shopt -u nullglob
+
+        (( ${#all_matches[@]} == 0 )) && return 0
+
+        if (( keep_count <= 0 )); then
+            [[ "${FORGE_DRY_RUN:-0}" != "1" ]] && rm -f "${all_matches[@]}"
+            return 0
+        fi
+
+        mapfile -t old_files < <(ls -1t "${all_matches[@]}" 2>/dev/null | tail -n +"$((keep_count + 1))")
+
+        if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
+            echo "tier_dir     -> ${tier_dir} (${glob_pattern})"
+            echo "keep_count   -> ${keep_count}"
+            echo "old_files[*] -> ${old_files[*]:-none}"
+        fi
+
+        if (( ${#old_files[@]} > 0 )) && [[ "${FORGE_DRY_RUN:-0}" != "1" ]]; then
             rm -f "${old_files[@]}"
         fi
     }
 
-    prune_tier "$base_dir/daily"   "$keep_daily"
-    prune_tier "$base_dir/weekly"  "$keep_weekly"
-    prune_tier "$base_dir/monthly" "$keep_monthly"
-}
-
-rotate_and_sync_backup() {
     local local_file="$1"
-    local remote_root="${2:-/mnt/backups/postgresql}"
-    local local_keep_days="${3:-7}"     # Local disk: keep 7 daily backups
-    local remote_daily="${4:-7}"        # 7 daily
-    local remote_weekly="${5:-4}"       # 4 weekly (Sunday)
-    local remote_monthly="${6:-12}"     # 12 monthly (1st of month)
+    local remote_root="${2:-/mnt/backups/postgresql/pg_gfs_bkp}" # FIXME: restore default after tests
+    local local_root="${3:-/var/backups/postgresql}"
+    local local_keep_days="${4:-7}"     # Local disk: keep 7 daily backups
+    local remote_daily="${5:-7}"        # 7 daily
+    local remote_weekly="${6:-4}"       # 4 weekly (Sunday)
+    local remote_monthly="${7:-12}"     # 12 monthly (1st of month)
 
-    # 1. Validate the newly created dump file
     if [[ ! -s "$local_file" ]]; then
         echo "ERROR: Backup file '$local_file' is missing or empty." >&2
         return 1
     fi
 
-    # Helper function to prune files older than N newest per folder
-    prune_tier() {
-        local tier_dir="$1"
-        local keep_count="$2"
-        local -a old_files=()
-
-        if (( keep_count <= 0 )); then
-            rm -f "$tier_dir"/partil_*.bak 2>/dev/null
-            return 0
-        fi
-
-        mapfile -t old_files < <(ls -1t "$tier_dir"/partil_*.bak 2>/dev/null | tail -n +"$((keep_count + 1))")
-        if (( ${#old_files[@]} > 0 )); then
-            rm -f "${old_files[@]}"
-        fi
-    }
-
     local local_dir filename rel_path remote_dir
     local_dir="$(dirname "$local_file")"
     filename="$(basename "$local_file")"
 
-    # Extract relative path after /var/backups/postgresql/ -> <HOSTNAME>/<DATABASE_NAME>/<SCHEMA>
-    rel_path="${local_dir#/var/backups/postgresql/}"
+    # Normalize trailing slashes and extract relative path -> <HOSTNAME>/<DATABASE_NAME>[/<SCHEMA>]
+    local_root="${local_root%/}"
+    remote_root="${remote_root%/}"
+    rel_path="${local_dir#${local_root}/}"
     remote_dir="${remote_root}/${rel_path}"
+
+    # Derive generalized glob pattern from filename:
+    # Splits "<prefix>_<YYYY-MM-DDTHH-MM-SS>.<ext>" into "<prefix>_*.<ext>"
+    local file_prefix file_ext file_glob
+    file_prefix="${filename%%_[0-9][0-9][0-9][0-9]-*}"
+    file_ext="${filename#*.}"
+    if [[ "$file_prefix" != "$filename" && "$file_ext" != "$filename" ]]; then
+        file_glob="${file_prefix}_*.${file_ext}"
+    else
+        # Fallback if filename doesn't follow <prefix>_<YYYY-...>.<ext>
+        file_glob="*.${filename##*.}"
+    fi
 
     local day_of_week day_of_month
     day_of_week="$(date +%u)"   # 1=Monday ... 7=Sunday
     day_of_month="$(date +%d)"  # 01..31
+
+    if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
+        print_banner "[FORGE] show ROTATE BACKUP variables"
+        echo "local_file      -> ${local_file}"
+        echo "local_root      -> ${local_root}"
+        echo "remote_root     -> ${remote_root}"
+        echo "rel_path        -> ${rel_path}"
+        echo "remote_dir      -> ${remote_dir}"
+        echo "file_glob       -> ${file_glob}"
+        echo "day_of_week     -> ${day_of_week}"
+        echo "day_of_month    -> ${day_of_month}"
+        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && return 0
+    fi
 
     # =========================================================================
     # STAGE 1: Offsite Copy & Full GFS Rotation on REMOTE Mount (/mnt/...)
@@ -213,15 +221,13 @@ rotate_and_sync_backup() {
     if mountpoint -q "$remote_root" || [[ -d "$remote_root" ]]; then
         mkdir -p "$remote_dir/daily" "$remote_dir/weekly" "$remote_dir/monthly"
 
-        # Copy over the network ONCE into daily/
         if cp -f "$local_file" "$remote_dir/daily/$filename"; then
-            # Copy locally within the remote share for weekly/monthly tiers
             [[ "$day_of_week" == "7" ]]   && cp -f "$remote_dir/daily/$filename" "$remote_dir/weekly/$filename"
             [[ "$day_of_month" == "01" ]] && cp -f "$remote_dir/daily/$filename" "$remote_dir/monthly/$filename"
 
-            prune_tier "$remote_dir/daily"   "$remote_daily"
-            prune_tier "$remote_dir/weekly"  "$remote_weekly"
-            prune_tier "$remote_dir/monthly" "$remote_monthly"
+            prune_tier "$remote_dir/daily"   "$remote_daily"   "$file_glob"
+            prune_tier "$remote_dir/weekly"  "$remote_weekly"  "$file_glob"
+            prune_tier "$remote_dir/monthly" "$remote_monthly" "$file_glob"
         else
             echo "WARNING: Failed to copy '$filename' to '$remote_dir'. Keeping local copy safe." >&2
         fi
@@ -236,8 +242,15 @@ rotate_and_sync_backup() {
     ln -f "$local_file" "$local_dir/daily/$filename"
     rm -f "$local_file"
 
-    prune_tier "$local_dir/daily" "$local_keep_days"
+    prune_tier "$local_dir/daily" "$local_keep_days" "$file_glob"
 }
+
+
+
+
+
+
+
 
 
 db_pg_dump_roles_users() {

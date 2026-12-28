@@ -255,6 +255,10 @@ erupt() {
                     ;;
             esac
             ;;
+        "db_rotate_backup")
+            # rotate_gfs_backup "$2";
+            rotate_and_sync_backup "$2";
+        ;;
         *)
             show_help
             # return 1 # FIXME should return an error here?!
