@@ -225,7 +225,7 @@ erupt() {
 
                         for schema in "${DB_SCHEMAS[@]}"; do
                             [[ $FORGE_DEBUG == "1" ]] && { echo "[DEBUG] SKIPPING ${schema}"; continue; }
-                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "${schema}"
+                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "$DB_NAME" "${schema}"
                         done
                     done
                     ;;

@@ -20,8 +20,12 @@ db_disaster_recovery() {
     # [MANDATORY] $1 action             :: choose between [backup | restore]. Default: backup
     # [MANDATORY] $2 action_type        :: choose between [full | partial]. If partial, you should set the schema or it uses the default. Default: full
     # [MANDATORY] $3 server_hostname    :: specific name used in in the hierarchy
-    # [OPTIONAL]  $4 schema             :: Need to be setted if action_type is partial. If not provided, uses the default value $FORGE_SYSTEM_NAME
-    # ...
+    # [OPTIONAL]  $4 db                 :: Database name (dbnm). If not provided, uses the default value $FORGE_PGPASS_PRIMARY_ADM_DBNM
+    # [OPTIONAL]  $5 schema             :: Need to be setted if action_type is partial. If not provided, uses the default value $FORGE_SYSTEM_NAME
+    # [OPTIONAL]  $6 host               :: Default: $FORGE_PGPASS_PRIMARY_ADM_HOST
+    # [OPTIONAL]  $7 port               :: Default: $FORGE_PGPASS_PRIMARY_ADM_PORT
+    # [OPTIONAL]  $8 user               :: Default: $FORGE_PGPASS_PRIMARY_ADM_USER
+    # [OPTIONAL]  $9 pass               :: Default: $FORGE_PGPASS_PRIMARY_ADM_PASS (used when PGPASSFILE is unset)
     # [OPTIONAL]  $DB_JOBS              ::
     # [OPTIONAL]  $DB_BACKUP_TARGET_DIR ::
 
@@ -37,10 +41,10 @@ db_disaster_recovery() {
         return 1
     fi
 
-    local schema="${4:-$FORGE_SYSTEM_NAME}"
-    local host="${5:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
-    local port="${6:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
-    local db="${7:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
+    local db="${4:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
+    local schema="${5:-$FORGE_SYSTEM_NAME}"
+    local host="${6:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
+    local port="${7:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
     local user="${8:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
     local -a pw=()
     [[ -z ${PGPASSFILE:-} ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
@@ -164,7 +168,7 @@ rotate_and_sync_backup() {
 
     local local_file="$1"
     local remote_root="${2:-$APP_PATH_BASE_DB_BACKUP_SYNC}" # FIXME: for testing: /mnt/backups/pg_gfs
-    local local_root="${3:-$$APP_PATH_BASE_DB_BACKUP}"
+    local local_root="${3:-$APP_PATH_BASE_DB_BACKUP}"
     local local_keep_days="${4:-7}"     # Local disk: keep 7 daily backups
     local remote_daily="${5:-7}"        # 7 daily
     local remote_weekly="${6:-4}"       # 4 weekly (Sunday)
