@@ -48,7 +48,7 @@ db_disaster_recovery() {
 
     local jobs="${DB_JOBS:-4}"
     local local_root="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}"
-    local remote_root="${APP_PATH_BASE_DB_BACKUP_SYNC:-/mnt/backups/postgresql}"
+    local remote_root="${APP_PATH_BASE_DB_BACKUP_SYNC:-$APP_PATH_BASE_DB_BACKUP_SYNC}"
 
     local BASE_TARGET_DIR="${local_root}/${server_hostname}"
     local -a scope=()
@@ -75,7 +75,7 @@ db_disaster_recovery() {
         echo "prefix          -> ${prefix}"
         echo "conn[@]         -> ${conn[*]}"
         echo "scope[@]        -> ${scope[*]}"
-        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && return 0
+        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && { echo "----- [FORGE] DRY_RUN: ${FORGE_DRY_RUN} - EXITING... -----"; return 0; }
     fi
 
     case $action in
@@ -86,18 +86,15 @@ db_disaster_recovery() {
             # 1. Database (full or partial) dump
             local dest="${TARGET_DIR}/${prefix}_${ts}.bak"
             echo "[FORGE] EXECUTING $action $action_type to $dest"
-            "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" \
-                || { rm -f "$dest"; return 1; }
+            "${pw[@]}" pg_dump "${conn[@]}" "${scope[@]}" -F c -Z 6 -f "$dest" || { rm -f "$dest"; return 1; }
 
-            pg_restore --list "$dest" > /dev/null \
-                || { rm -f "$dest"; return 1; }
+            pg_restore --list "$dest" > /dev/null || { rm -f "$dest"; return 1; }
 
             rotate_and_sync_backup "$dest" "$remote_root" "$local_root"
 
             # 2. Cluster-wide roles & users dump (rotated using the exact same GFS function!)
             local roles_dest="${BASE_TARGET_DIR}/roles_and_users_${ts}.sql"
-            "${pw[@]}" pg_dumpall -U "$user" -w -h "$host" -p "$port" --globals-only -f "$roles_dest" \
-                || { rm -f "$roles_dest"; return 1; }
+            "${pw[@]}" pg_dumpall -U "$user" -w -h "$host" -p "$port" --globals-only -f "$roles_dest" || { rm -f "$roles_dest"; return 1; }
 
             rotate_and_sync_backup "$roles_dest" "$remote_root" "$local_root"
 
@@ -153,8 +150,10 @@ rotate_and_sync_backup() {
         mapfile -t old_files < <(ls -1t "${all_matches[@]}" 2>/dev/null | tail -n +"$((keep_count + 1))")
 
         if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
+            print_banner "[FORGE] Prune tier"
             echo "tier_dir     -> ${tier_dir} (${glob_pattern})"
             echo "keep_count   -> ${keep_count}"
+            echo "glob_pattern -> ${glob_pattern}"
             echo "old_files[*] -> ${old_files[*]:-none}"
         fi
 
@@ -164,8 +163,8 @@ rotate_and_sync_backup() {
     }
 
     local local_file="$1"
-    local remote_root="${2:-/mnt/backups/postgresql/pg_gfs_bkp}" # FIXME: restore default after tests
-    local local_root="${3:-/var/backups/postgresql}"
+    local remote_root="${2:-$APP_PATH_BASE_DB_BACKUP_SYNC}" # FIXME: for testing: /mnt/backups/pg_gfs
+    local local_root="${3:-$$APP_PATH_BASE_DB_BACKUP}"
     local local_keep_days="${4:-7}"     # Local disk: keep 7 daily backups
     local remote_daily="${5:-7}"        # 7 daily
     local remote_weekly="${6:-4}"       # 4 weekly (Sunday)
@@ -207,12 +206,24 @@ rotate_and_sync_backup() {
         echo "local_file      -> ${local_file}"
         echo "local_root      -> ${local_root}"
         echo "remote_root     -> ${remote_root}"
+        echo "local_keep_days -> ${local_keep_days}"
+        echo "remote_daily    -> ${remote_daily}"
+        echo "remote_weekly   -> ${remote_weekly}"
+        echo "remote_monthly  -> ${remote_monthly}"
+        echo "---"
+        echo "local_dir       -> ${local_dir}"
+        echo "filename        -> ${filename}"
         echo "rel_path        -> ${rel_path}"
         echo "remote_dir      -> ${remote_dir}"
+        echo "---"
+        echo "file_prefix     -> ${file_prefix}"
+        echo "file_ext        -> ${file_ext}"
         echo "file_glob       -> ${file_glob}"
+        echo "---"
         echo "day_of_week     -> ${day_of_week}"
         echo "day_of_month    -> ${day_of_month}"
-        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && return 0
+
+        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && { echo "----- [FORGE] DRY_RUN: ${FORGE_DRY_RUN} - EXITING... -----"; return 0; }
     fi
 
     # =========================================================================
