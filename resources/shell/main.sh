@@ -208,6 +208,22 @@ erupt() {
             esac
             ;;
         "db_disaster")
+            # Shared defaults (same pattern as DB_JOBS and DB_BACKUP_TARGET_DIR).
+            # Dynamically scoped to erupt(), so db_disaster_recovery and future helpers reuse them.
+            # NOTE: SCOPE_FOLDER, TARGET_DIR, dest, scope, and prefix depend on action_type, db, and schema,
+            # which vary per .conf file / schema iteration in "partial", so they stay derived inside the function.
+
+            # FIXME using same var name with conf file would be get some conflict? The source after declaration local do not conflict?
+            local DB_HOST="${DB_HOST:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
+            local DB_PORT="${DB_PORT:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
+            local DB_USER="${DB_USER:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
+            local DB_PASS="${DB_PASS:-$FORGE_PGPASS_PRIMARY_ADM_PASS}"
+            local DB_JOBS="${DB_JOBS:-4}"
+            local DB_BACKUP_TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}"
+            local LOCAL_ROOT="${DB_BACKUP_TARGET_DIR}"
+            local REMOTE_ROOT="${APP_PATH_BASE_DB_BACKUP_SYNC:-}"
+            local BASE_TARGET_DIR="${LOCAL_ROOT}/${FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
+
             case $2 in
                 "full")
                     # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM"
@@ -222,13 +238,47 @@ erupt() {
 
                         unset DB_HOSTNAME DB_DBNM DB_SCHEMAS DB_HOST DB_PORT DB_USER DB_PASS DB_JOBS DB_BACKUP_TARGET_DIR
                         source "${conf_file}"
-                        print_banner "[FORGE] Executing backup for db HOSTNAME ${DB_HOSTNAME} DBNAME ${DB_DBNM}"
+                        DB_HOST="${DB_HOST:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
+                        DB_PORT="${DB_PORT:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
+                        DB_USER="${DB_USER:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
+                        DB_PASS="${DB_PASS:-$FORGE_PGPASS_PRIMARY_ADM_PASS}"
+                        DB_JOBS="${DB_JOBS:-4}"
+                        DB_BACKUP_TARGET_DIR="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}"
+                        LOCAL_ROOT="${DB_BACKUP_TARGET_DIR}"
+                        REMOTE_ROOT="${APP_PATH_BASE_DB_BACKUP_SYNC:-}"
+                        BASE_TARGET_DIR="${LOCAL_ROOT}/${DB_HOSTNAME:-$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
 
-                        [[ $FORGE_DEBUG == "1" ]] && echo "[DEBUG] conf ${conf_file}"
+                        print_banner "[FORGE] Executing backup for db HOSTNAME ${DB_HOSTNAME} DBNAME ${DB_DBNM}"
+                        # [[ $FORGE_DEBUG == "1" ]] && echo "[DEBUG] DB_HOSTNAME $DB_HOSTNAME :: DB_DBNM $DB_DBNM :: DB_HOST $DB_HOST :: DB_PORT $DB_PORT :: DB_USER $DB_USER :: DB_PASS $DB_PASS :: DB_JOBS $DB_JOBS :: DB_BACKUP_TARGET_DIR $DB_BACKUP_TARGET_DIR"
+                        if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
+                            print_banner "[FORGE] Debugging variables"
+                            # TODO print all variable defined here
+                            echo "[DEBUG] conf    -> ${conf_file}"
+                            echo "LOCAL_ROOT      -> ${LOCAL_ROOT}"
+                            echo "REMOTE_ROOT     -> ${REMOTE_ROOT}"
+                            echo "DB_JOBS         -> ${DB_JOBS}"
+                        fi
+
+                        # FIXME should no execute each time with partial backup but only 1 time
+                        echo "[FORGE] TODO 1. Cluster-wide roles & users dump"
+                        # local roles_dest="${BASE_TARGET_DIR}/roles_and_users_${ts}.sql"
+                        # "${pw[@]}" pg_dumpall "${conn[@]}" --globals-only -f "$roles_dest" || { rm -f "$roles_dest"; return 1; }
+                        # rotate_and_sync_backup "$roles_dest" "$REMOTE_ROOT" "$LOCAL_ROOT"
+
+                        echo "[FORGE] TODO 2. Optional: PostgreSQL config directory archive (if running on the DB host)"
+                        # if [[ -d /etc/postgresql ]]; then
+                        #     local conf_dest="${BASE_TARGET_DIR}/conf_${ts}.tar.gz"
+                        #     if tar -czf "$conf_dest" /etc/postgresql/ 2>/dev/null; then
+                        #         rotate_and_sync_backup "$conf_dest" "$REMOTE_ROOT" "$LOCAL_ROOT"
+                        #     else
+                        #         rm -f "$conf_dest"
+                        #     fi
+                        # fi
+
+                        echo "[FORGE] 3. DUMPING $action_type to $dest"
                         for schema in "${DB_SCHEMAS[@]}"; do
                             echo "[FORGE] running for SCHEMA ${schema}"
-                            [[ $FORGE_DEBUG == "1" ]] && echo "[DEBUG] DB_HOSTNAME $DB_HOSTNAME :: DB_DBNM $DB_DBNM :: DB_HOST $DB_HOST :: DB_PORT $DB_PORT :: DB_USER $DB_USER :: DB_PASS $DB_PASS :: DB_JOBS $DB_JOBS :: DB_BACKUP_TARGET_DIR $DB_BACKUP_TARGET_DIR"
-                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "$DB_DBNM" "${schema}" "$DB_HOST" "$DB_PORT" "$DB_USER"
+                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "$DB_DBNM" "${schema}"
                         done
                     done < <(find "${jobs_dir}" -type f -name "*.conf.old" -print0) # FIXME use correct .conf instead of .conf.old
                     ;;

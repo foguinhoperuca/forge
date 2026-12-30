@@ -16,18 +16,21 @@ db_script() {
 
 db_disaster_recovery() {
     # Run a backup or restoration of determined db.
-    # Hierarchy: ${APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}[/${schema}]/daily/<prefix>_<ts>.bak
+    # Hierarchy: ${APP_PATH_BASE_DB_BACKUP}/${server_hostname}/${db}[/${schema}]/daily/<action_type>_<ts>.bak
     # [MANDATORY] $1 action             :: choose between [backup | restore]. Default: backup
     # [MANDATORY] $2 action_type        :: choose between [full | partial]. If partial, you should set the schema or it uses the default. Default: full
     # [MANDATORY] $3 server_hostname    :: specific name used in in the hierarchy
     # [OPTIONAL]  $4 db                 :: Database name (dbnm). If not provided, uses the default value $FORGE_PGPASS_PRIMARY_ADM_DBNM
     # [OPTIONAL]  $5 schema             :: Need to be setted if action_type is partial. If not provided, uses the default value $FORGE_SYSTEM_NAME
-    # [OPTIONAL]  $6 host               :: Default: $FORGE_PGPASS_PRIMARY_ADM_HOST
-    # [OPTIONAL]  $7 port               :: Default: $FORGE_PGPASS_PRIMARY_ADM_PORT
-    # [OPTIONAL]  $8 user               :: Default: $FORGE_PGPASS_PRIMARY_ADM_USER
-    # [OPTIONAL]  $9 pass               :: Default: $FORGE_PGPASS_PRIMARY_ADM_PASS (used when PGPASSFILE is unset)
-    # [OPTIONAL]  $DB_JOBS              ::
-    # [OPTIONAL]  $DB_BACKUP_TARGET_DIR ::
+    # [OPTIONAL]  $DB_HOST              :: Default: $FORGE_PGPASS_PRIMARY_ADM_HOST
+    # [OPTIONAL]  $DB_PORT              :: Default: $FORGE_PGPASS_PRIMARY_ADM_PORT
+    # [OPTIONAL]  $DB_USER              :: Default: $FORGE_PGPASS_PRIMARY_ADM_USER
+    # [OPTIONAL]  $DB_PASS              :: Default: $FORGE_PGPASS_PRIMARY_ADM_PASS (used when PGPASSFILE is unset)
+    # [OPTIONAL]  $DB_JOBS              :: Default: 4
+    # [OPTIONAL]  $DB_BACKUP_TARGET_DIR :: Default: $APP_PATH_BASE_DB_BACKUP
+    # [OPTIONAL]  $LOCAL_ROOT           :: Default: ${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}
+    # [OPTIONAL]  $REMOTE_ROOT          :: Default: $APP_PATH_BASE_DB_BACKUP_SYNC
+    # [OPTIONAL]  $BASE_TARGET_DIR      :: Default: ${LOCAL_ROOT}/${server_hostname}
 
     local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
 
@@ -46,30 +49,23 @@ db_disaster_recovery() {
     local db="${4:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}"
     local schema="${5:-$FORGE_SYSTEM_NAME}"
 
-    local host="${6:-$FORGE_PGPASS_PRIMARY_ADM_HOST}"
-    local port="${7:-$FORGE_PGPASS_PRIMARY_ADM_PORT}"
-    local user="${8:-$FORGE_PGPASS_PRIMARY_ADM_USER}"
+    local DB_JOBS="${DB_JOBS:-4}"
+    local LOCAL_ROOT="${LOCAL_ROOT:-${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}}"
+    local REMOTE_ROOT="${REMOTE_ROOT:-$APP_PATH_BASE_DB_BACKUP_SYNC}"
+    local BASE_TARGET_DIR="${BASE_TARGET_DIR:-${LOCAL_ROOT}/${server_hostname}}"
     local -a pw=()
-    [[ -z ${PGPASSFILE:-} ]] && pw=(env "PGPASSWORD=${9:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
-    local -a conn=(-U "$user" -w -h "$host" -p "$port")
+    [[ -z ${PGPASSFILE:-} ]] && pw=(env "PGPASSWORD=${DB_PASS:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
+    local -a conn=(-U "${DB_USER:-$FORGE_PGPASS_PRIMARY_ADM_USER}" -w -h "${DB_HOST:-$FORGE_PGPASS_PRIMARY_ADM_HOST}" -p "${DB_PORT:-$FORGE_PGPASS_PRIMARY_ADM_PORT}")
 
-    local jobs="${DB_JOBS:-4}"
-    local local_root="${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}"
-    local remote_root="${APP_PATH_BASE_DB_BACKUP_SYNC:-$APP_PATH_BASE_DB_BACKUP_SYNC}"
-
-    local BASE_TARGET_DIR="${local_root}/${server_hostname}"
     local -a scope=()
-    local prefix="full"
-    local SCOPE_FOLDER="${db}"
-
+    local scope_folder="${db}"
     if [[ $action_type == partial ]]; then
         scope=(-n "$schema" -b)   # -b ensures Large Objects (BLOBs) are included in partial dumps
-        prefix="partial"
-        SCOPE_FOLDER="${db}/${schema}"
+        scope_folder="${db}/${schema}"
     fi
 
-    local TARGET_DIR="${BASE_TARGET_DIR}/${SCOPE_FOLDER}"
-    local dest="${TARGET_DIR}/${prefix}_${ts}.bak"
+    local target_dir="${BASE_TARGET_DIR}/${scope_folder}"
+    local dest="${target_dir}/${action_type}_${ts}.bak"
 
     if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
         print_banner "[FORGE] Debugging variables"
@@ -78,59 +74,35 @@ db_disaster_recovery() {
         echo "server_hostname -> ${server_hostname}"
         echo "db              -> ${db}"
         echo "schema          -> ${schema}"
-        echo "local_root      -> ${local_root}"
-        echo "remote_root     -> ${remote_root}"
-        echo "SCOPE_FOLDER    -> ${SCOPE_FOLDER}"
-        echo "TARGET_DIR      -> ${TARGET_DIR}"
+
+        echo "scope_folder    -> ${scope_folder}"
+        echo "target_dir      -> ${target_dir}"
         echo "dest            -> ${dest}"
-        echo "jobs            -> ${jobs}"
-        echo "prefix          -> ${prefix}"
         echo "conn[@]         -> ${conn[*]}"
         echo "scope[@]        -> ${scope[*]}"
-
-        echo "PASSWORD -> ${pw[*]} :: ${pw[@]}"
-        echo "$PGPASSFILE"
 
         [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && { echo "----- [FORGE] DRY_RUN: ${FORGE_DRY_RUN} - EXITING DB DISASTER RECOVERY... -----"; return 0; }
     fi
 
     case $action in
         backup)
-            mkdir -p "$TARGET_DIR" || return 1
+            mkdir -p "$target_dir" || return 1
 
-            echo "[FORGE] 1. DUMPING $action_type to $dest"
             "${pw[@]}" pg_dump "${conn[@]}" -d "${db}" "${scope[@]}" -F c -Z 6 -f "$dest" || { rm -f "$dest"; return 1; }
             pg_restore --list "$dest" > /dev/null || { rm -f "$dest"; return 1; }
-            rotate_and_sync_backup "$dest" "$remote_root" "$local_root"
-
-            # FIXME should no execute each time with partial backup but only 1 time
-            # echo "[FORGE] 2. Cluster-wide roles & users dump"
-            # local roles_dest="${BASE_TARGET_DIR}/roles_and_users_${ts}.sql"
-            # "${pw[@]}" pg_dumpall "${conn[@]}" --globals-only -f "$roles_dest" || { rm -f "$roles_dest"; return 1; }
-            # rotate_and_sync_backup "$roles_dest" "$remote_root" "$local_root"
-
-            # echo "3. Optional: PostgreSQL config directory archive (if running on the DB host)"
-            # if [[ -d /etc/postgresql ]]; then
-            #     local conf_dest="${BASE_TARGET_DIR}/conf_${ts}.tar.gz"
-            #     if tar -czf "$conf_dest" /etc/postgresql/ 2>/dev/null; then
-            #         rotate_and_sync_backup "$conf_dest" "$remote_root" "$local_root"
-            #     else
-            #         rm -f "$conf_dest"
-            #     fi
-            # fi
+            rotate_and_sync_backup "$dest" "$REMOTE_ROOT" "$LOCAL_ROOT"
             ;;
-
         restore)
             local dest="${DB_BACKUP_FILE:-}"
             if [[ -z $dest ]]; then
-                # Look inside daily/ first, fallback to TARGET_DIR root
-                local -a files=("${TARGET_DIR}/daily/${prefix}_"*.bak)
-                [[ -f "${files[0]}" ]] || files=("${TARGET_DIR}/${prefix}_"*.bak)
+                # Look inside daily/ first, fallback to target_dir root
+                local -a files=("${target_dir}/daily/${action_type}_"*.bak)
+                [[ -f "${files[0]}" ]] || files=("${target_dir}/${action_type}_"*.bak)
                 dest="${files[-1]}"
             fi
             [[ -f $dest ]] || { print_banner "No backup file found: ${dest}" >&2; return 1; }
 
-            "${pw[@]}" pg_restore --clean --if-exists -j "$jobs" "${conn[@]}" "${scope[@]}" -F c "$dest"
+            "${pw[@]}" pg_restore --clean --if-exists -j "$DB_JOBS" "${conn[@]}" "${scope[@]}" -F c "$dest"
             echo "RESTORE success on ${ts}"
             ;;
     esac
