@@ -216,18 +216,21 @@ erupt() {
                 "partial")
                     print_banner "[FORGE] Starting PARTIAL Backup using FORGE_PATH ${FORGE_PATH}"
 
-                    for conf_file in "${FORGE_PATH}"/../../../deployment_conf/db_disaster_recovery_jobs/*.conf; do
+                    jobs_dir="${FORGE_PATH}/../../../deployment_conf/db_disaster_recovery_jobs"
+                    while IFS= read -r -d '' conf_file; do
                         [[ -f "$conf_file" ]] || continue
 
-                        # TODO implement read all other vars from .conf file
+                        unset DB_HOSTNAME DB_DBNM DB_SCHEMAS DB_HOST DB_PORT DB_USER DB_PASS DB_JOBS DB_BACKUP_TARGET_DIR
                         source "${conf_file}"
-                        print_banner "[FORGE] Executing backup for db hostname ${DB_HOSTNAME} :: ${conf_file}"
+                        print_banner "[FORGE] Executing backup for db HOSTNAME ${DB_HOSTNAME} DBNAME ${DB_DBNM}"
 
+                        [[ $FORGE_DEBUG == "1" ]] && echo "[DEBUG] conf ${conf_file}"
                         for schema in "${DB_SCHEMAS[@]}"; do
-                            [[ $FORGE_DEBUG == "1" ]] && { echo "[DEBUG] SKIPPING ${schema}"; continue; }
-                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "$DB_NAME" "${schema}"
+                            echo "[FORGE] running for SCHEMA ${schema}"
+                            [[ $FORGE_DEBUG == "1" ]] && echo "[DEBUG] DB_HOSTNAME $DB_HOSTNAME :: DB_DBNM $DB_DBNM :: DB_HOST $DB_HOST :: DB_PORT $DB_PORT :: DB_USER $DB_USER :: DB_PASS $DB_PASS :: DB_JOBS $DB_JOBS :: DB_BACKUP_TARGET_DIR $DB_BACKUP_TARGET_DIR"
+                            db_disaster_recovery "backup" "partial" "$DB_HOSTNAME" "$DB_DBNM" "${schema}" "$DB_HOST" "$DB_PORT" "$DB_USER"
                         done
-                    done
+                    done < <(find "${jobs_dir}" -type f -name "*.conf.old" -print0) # FIXME use correct .conf instead of .conf.old
                     ;;
                 "project")
                     # FIXME Implement a "$FORGE_PGPASS_PRIMARY_SYS_HSNM" not only DB_HOSTNAME
