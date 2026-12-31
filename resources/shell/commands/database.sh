@@ -108,6 +108,153 @@ db_disaster_recovery() {
     esac
 }
 
+db_backup_roles_users() {
+    # Export or restore cluster-wide PostgreSQL roles, users, and global objects.
+    # Hierarchy: ${APP_PATH_BASE_DB_BACKUP}/${server_hostname}/daily/roles_and_users_<ts>.sql
+    # [OPTIONAL]  $1 action             :: choose between [backup | restore]. Default: backup
+    # [OPTIONAL]  $2 server_hostname    :: specific name used in the hierarchy. Default: $FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME
+    # [OPTIONAL]  $DB_HOST              :: Default: $FORGE_PGPASS_PRIMARY_ADM_HOST
+    # [OPTIONAL]  $DB_PORT              :: Default: $FORGE_PGPASS_PRIMARY_ADM_PORT
+    # [OPTIONAL]  $DB_USER              :: Default: $FORGE_PGPASS_PRIMARY_ADM_USER
+    # [OPTIONAL]  $DB_PASS              :: Default: $FORGE_PGPASS_PRIMARY_ADM_PASS (used when PGPASSFILE is unset)
+    # [OPTIONAL]  $DB_DBNM              :: Default: $FORGE_PGPASS_PRIMARY_ADM_DBNM (used during restore)
+    # [OPTIONAL]  $DB_BACKUP_TARGET_DIR :: Default: $APP_PATH_BASE_DB_BACKUP
+    # [OPTIONAL]  $LOCAL_ROOT           :: Default: ${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}
+    # [OPTIONAL]  $REMOTE_ROOT          :: Default: $APP_PATH_BASE_DB_BACKUP_SYNC
+    # [OPTIONAL]  $BASE_TARGET_DIR      :: Default: ${LOCAL_ROOT}/${server_hostname}
+    # [OPTIONAL]  $DB_ROLES_FILE        :: Specific roles backup file to restore
+
+    local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
+
+    local action="${1:-backup}"
+    [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
+
+    local server_hostname="${2:-$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
+    if [[ -z "${server_hostname// /}" ]]; then
+        echo "Error: server_hostname cannot be empty or whitespace." >&2
+        return 1
+    fi
+
+    local LOCAL_ROOT="${LOCAL_ROOT:-${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}}"
+    local REMOTE_ROOT="${REMOTE_ROOT:-$APP_PATH_BASE_DB_BACKUP_SYNC}"
+    local BASE_TARGET_DIR="${BASE_TARGET_DIR:-${LOCAL_ROOT}/${server_hostname}}"
+    local -a pw=()
+    [[ -z ${PGPASSFILE:-} ]] && pw=(env "PGPASSWORD=${DB_PASS:-$FORGE_PGPASS_PRIMARY_ADM_PASS}")
+    local -a conn=(-U "${DB_USER:-$FORGE_PGPASS_PRIMARY_ADM_USER}" -w -h "${DB_HOST:-$FORGE_PGPASS_PRIMARY_ADM_HOST}" -p "${DB_PORT:-$FORGE_PGPASS_PRIMARY_ADM_PORT}")
+    local roles_dest="${BASE_TARGET_DIR}/roles_and_users_${ts}.sql"
+
+    if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
+        print_banner "[FORGE] Debugging roles & users backup variables"
+        echo "action          -> ${action}"
+        echo "server_hostname -> ${server_hostname}"
+        echo "BASE_TARGET_DIR -> ${BASE_TARGET_DIR}"
+        echo "LOCAL_ROOT      -> ${LOCAL_ROOT}"
+        echo "REMOTE_ROOT     -> ${REMOTE_ROOT}"
+        echo "roles_dest      -> ${roles_dest}"
+        echo "conn[@]         -> ${conn[*]}"
+
+        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && { echo "----- [FORGE] DRY_RUN: ${FORGE_DRY_RUN} - EXITING DB ROLES & USERS BACKUP... -----"; return 0; }
+    fi
+
+    case $action in
+        backup)
+            mkdir -p "$BASE_TARGET_DIR" || return 1
+
+            "${pw[@]}" pg_dumpall "${conn[@]}" --globals-only -f "$roles_dest" || { rm -f "$roles_dest"; return 1; }
+            [[ -s "$roles_dest" ]] || { rm -f "$roles_dest"; return 1; }
+            rotate_and_sync_backup "$roles_dest" "$REMOTE_ROOT" "$LOCAL_ROOT"
+            ;;
+        restore)
+            local dest="${DB_ROLES_FILE:-}"
+            if [[ -z $dest ]]; then
+                # Look inside daily/ first, fallback to BASE_TARGET_DIR root
+                local -a files=("${BASE_TARGET_DIR}/daily/roles_and_users_"*.sql)
+                [[ -f "${files[0]}" ]] || files=("${BASE_TARGET_DIR}/roles_and_users_"*.sql)
+                dest="${files[-1]}"
+            fi
+            [[ -f $dest ]] || { print_banner "No roles backup file found: ${dest}" >&2; return 1; }
+
+            "${pw[@]}" psql "${conn[@]}" -d "${DB_DBNM:-$FORGE_PGPASS_PRIMARY_ADM_DBNM}" -f "$dest"
+            echo "RESTORE roles and users success on ${ts}"
+            ;;
+    esac
+}
+
+db_backup_conf() {
+    # Archive or restore PostgreSQL configuration directory (if running on the DB host).
+    # Hierarchy: ${APP_PATH_BASE_DB_BACKUP}/${server_hostname}/daily/conf_<ts>.tar.gz
+    # [OPTIONAL]  $1 action             :: choose between [backup | restore]. Default: backup
+    # [OPTIONAL]  $2 server_hostname    :: specific name used in the hierarchy. Default: $FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME
+    # [OPTIONAL]  $PG_CONF_DIR          :: Default: /etc/postgresql
+    # [OPTIONAL]  $DB_CONF_RESTORE_DIR  :: Default: /
+    # [OPTIONAL]  $DB_CONF_FILE         :: Specific config archive file to restore
+    # [OPTIONAL]  $DB_BACKUP_TARGET_DIR :: Default: $APP_PATH_BASE_DB_BACKUP
+    # [OPTIONAL]  $LOCAL_ROOT           :: Default: ${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}
+    # [OPTIONAL]  $REMOTE_ROOT          :: Default: $APP_PATH_BASE_DB_BACKUP_SYNC
+    # [OPTIONAL]  $BASE_TARGET_DIR      :: Default: ${LOCAL_ROOT}/${server_hostname}
+
+    local ts; printf -v ts '%(%Y-%m-%dT%H-%M-%S)T' -1
+
+    local action="${1:-backup}"
+    [[ $action == backup || $action == restore ]] || { print_banner "Action '${action}' not found. DO NOTHING." >&2; return 1; }
+
+    local server_hostname="${2:-$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
+    if [[ -z "${server_hostname// /}" ]]; then
+        echo "Error: server_hostname cannot be empty or whitespace." >&2
+        return 1
+    fi
+
+    local pg_conf_dir="${PG_CONF_DIR:-/etc/postgresql}"
+    local LOCAL_ROOT="${LOCAL_ROOT:-${DB_BACKUP_TARGET_DIR:-$APP_PATH_BASE_DB_BACKUP}}"
+    local REMOTE_ROOT="${REMOTE_ROOT:-$APP_PATH_BASE_DB_BACKUP_SYNC}"
+    local BASE_TARGET_DIR="${BASE_TARGET_DIR:-${LOCAL_ROOT}/${server_hostname}}"
+    local conf_dest="${BASE_TARGET_DIR}/conf_${ts}.tar.gz"
+
+    if [[ "${FORGE_DEBUG:-0}" == "1" ]]; then
+        print_banner "[FORGE] Debugging PostgreSQL conf backup variables"
+        echo "action          -> ${action}"
+        echo "server_hostname -> ${server_hostname}"
+        echo "pg_conf_dir     -> ${pg_conf_dir}"
+        echo "BASE_TARGET_DIR -> ${BASE_TARGET_DIR}"
+        echo "LOCAL_ROOT      -> ${LOCAL_ROOT}"
+        echo "REMOTE_ROOT     -> ${REMOTE_ROOT}"
+        echo "conf_dest       -> ${conf_dest}"
+
+        [[ "${FORGE_DRY_RUN:-0}" == "1" ]] && { echo "----- [FORGE] DRY_RUN: ${FORGE_DRY_RUN} - EXITING DB CONF BACKUP... -----"; return 0; }
+    fi
+
+    case $action in
+        backup)
+            if [[ -d "$pg_conf_dir" ]]; then
+                mkdir -p "$BASE_TARGET_DIR" || return 1
+                if tar -czf "$conf_dest" "${pg_conf_dir}/" 2>/dev/null; then
+                    rotate_and_sync_backup "$conf_dest" "$REMOTE_ROOT" "$LOCAL_ROOT"
+                else
+                    rm -f "$conf_dest"
+                    return 1
+                fi
+            else
+                echo "[FORGE] Config directory '${pg_conf_dir}' not found. Skipping PostgreSQL config backup."
+            fi
+            ;;
+        restore)
+            local dest="${DB_CONF_FILE:-}"
+            local restore_dir="${DB_CONF_RESTORE_DIR:-/}"
+            if [[ -z $dest ]]; then
+                # Look inside daily/ first, fallback to BASE_TARGET_DIR root
+                local -a files=("${BASE_TARGET_DIR}/daily/conf_"*.tar.gz)
+                [[ -f "${files[0]}" ]] || files=("${BASE_TARGET_DIR}/conf_"*.tar.gz)
+                dest="${files[-1]}"
+            fi
+            [[ -f $dest ]] || { print_banner "No config backup file found: ${dest}" >&2; return 1; }
+
+            mkdir -p "$restore_dir" || return 1
+            tar -xzf "$dest" -C "$restore_dir"
+            echo "RESTORE PostgreSQL config success on ${ts}"
+            ;;
+    esac
+}
+
 rotate_and_sync_backup() {
     # Generalized tier pruner: matches any file sharing the same "<prefix>_" and ".<ext>"
     # Example: "full_2026-12-28T13-00-00.bak" -> matches "full_*.bak"
@@ -216,15 +363,17 @@ rotate_and_sync_backup() {
     if mountpoint -q "$remote_root" || [[ -d "$remote_root" ]]; then
         mkdir -p "$remote_dir/daily" "$remote_dir/weekly" "$remote_dir/monthly"
 
-        if cp -f "$local_file" "$remote_dir/daily/$filename"; then
-            [[ "$day_of_week" == "7" ]]   && cp -f "$remote_dir/daily/$filename" "$remote_dir/weekly/$filename"
-            [[ "$day_of_month" == "01" ]] && cp -f "$remote_dir/daily/$filename" "$remote_dir/monthly/$filename"
+        local remote_filename="${filename}.gpg"
+        local remote_file_glob="${file_glob}.gpg"
+        if db_encrypt "$local_file" "$remote_dir/daily/${remote_filename}"; then
+            [[ "$day_of_week" == "7" ]]   && cp -f "$remote_dir/daily/${remote_filename}" "$remote_dir/weekly/${remote_filename}"
+            [[ "$day_of_month" == "01" ]] && cp -f "$remote_dir/daily/${remote_filename}" "$remote_dir/monthly/${remote_filename}"
 
-            prune_tier "$remote_dir/daily"   "$remote_daily"   "$file_glob"
-            prune_tier "$remote_dir/weekly"  "$remote_weekly"  "$file_glob"
-            prune_tier "$remote_dir/monthly" "$remote_monthly" "$file_glob"
+            prune_tier "$remote_dir/daily"   "$remote_daily"   "$remote_file_glob"
+            prune_tier "$remote_dir/weekly"  "$remote_weekly"  "$remote_file_glob"
+            prune_tier "$remote_dir/monthly" "$remote_monthly" "$remote_file_glob"
         else
-            echo "WARNING: Failed to copy '$filename' to '$remote_dir'. Keeping local copy safe." >&2
+            echo "WARNING: Failed to encrypt and copy '$filename' to '$remote_dir'. Keeping local copy safe." >&2
         fi
     else
         echo "WARNING: Remote mount '$remote_root' is unavailable. Skipping offsite sync." >&2
@@ -297,7 +446,65 @@ db_backup_partial() {
 }
 
 db_encrypt() {
-    echo "TODO implement encryptation of generated files"
+    # Encrypt a backup file using all GPG public keys found in ../.credentials/secure/*.pub.
+    # Follows the same recipient-discovery and encryption pattern as encrypt_multiple() in env.sh.
+    # [MANDATORY] $1 input_file         :: Path to plaintext backup file to encrypt
+    # [OPTIONAL]  $2 output_file        :: Destination encrypted file path. Default: ${input_file}.gpg
+    # [OPTIONAL]  $3 keys_dir           :: Directory containing *.pub keys. Default: ${DB_ENCRYPT_KEYS_DIR:-../.credentials/secure}
+    # [OPTIONAL]  $FORGE_DRY_RUN        :: When 1, print recipients and exit without encrypting
+    # [OPTIONAL]  $FORGE_DEBUG          :: When 1, print debug information
+
+    local input_file="$1"
+    local output_file="${2:-${input_file}.gpg}"
+    local keys_dir="${3:-${DB_ENCRYPT_KEYS_DIR:-../.credentials/secure}}"
+
+    local forge_debug="${FORGE_DEBUG:-0}"
+    local forge_dry_run="${FORGE_DRY_RUN:-0}"
+
+    if [[ -z "$input_file" || ! -s "$input_file" ]]; then
+        echo "ERROR: Backup file '$input_file' is missing or empty." >&2
+        return 1
+    fi
+
+    local -a pubkeys=()
+    shopt -s nullglob
+    pubkeys=("${keys_dir}"/*.pub)
+    shopt -u nullglob
+
+    if (( ${#pubkeys[@]} == 0 )); then
+        echo "ERROR: No public keys found in '${keys_dir}' (*.pub)." >&2
+        return 1
+    fi
+
+    local -a gpg_recipients=()
+    local pubkey key_id
+    for pubkey in "${pubkeys[@]}"; do
+        key_id="$(gpg --show-keys --with-colons "$pubkey" 2>/dev/null | awk -F':' '$1=="pub"{print $5; exit}')"
+        if [[ -n "$key_id" ]]; then
+            gpg_recipients+=("-r" "$key_id")
+        fi
+    done
+
+    if (( ${#gpg_recipients[@]} == 0 )); then
+        echo "ERROR: No valid GPG public key IDs found in '${keys_dir}'." >&2
+        return 1
+    fi
+
+    if [[ "$forge_debug" == "1" ]]; then
+        print_banner "[FORGE] Debugging DB backup encryption"
+        echo "input_file       -> ${input_file}"
+        echo "output_file      -> ${output_file}"
+        echo "keys_dir         -> ${keys_dir}"
+        echo "gpg_recipients   -> ${gpg_recipients[*]}"
+    fi
+
+    if [[ "$forge_dry_run" == "1" ]]; then
+        print_banner "Would encrypt '${input_file}' -> '${output_file}' with GPG_RECIPIENTS -> ${gpg_recipients[*]}"
+        return 0
+    fi
+
+    mkdir -p "$(dirname "$output_file")" || return 1
+    gpg --batch --yes --trust-model always -e -o "$output_file" "${gpg_recipients[@]}" "$input_file" || { rm -f "$output_file"; return 1; }
 }
 
 db_restore() {

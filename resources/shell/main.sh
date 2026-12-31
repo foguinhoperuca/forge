@@ -260,12 +260,14 @@ erupt() {
                         fi
 
                         # FIXME should no execute each time with partial backup but only 1 time
-                        echo "[FORGE] TODO 1. Cluster-wide roles & users dump"
+                        echo "[FORGE] 1. Cluster-wide roles & users dump"
+                        db_backup_roles_users "backup" "${DB_HOSTNAME:-$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
                         # local roles_dest="${BASE_TARGET_DIR}/roles_and_users_${ts}.sql"
                         # "${pw[@]}" pg_dumpall "${conn[@]}" --globals-only -f "$roles_dest" || { rm -f "$roles_dest"; return 1; }
                         # rotate_and_sync_backup "$roles_dest" "$REMOTE_ROOT" "$LOCAL_ROOT"
 
-                        echo "[FORGE] TODO 2. Optional: PostgreSQL config directory archive (if running on the DB host)"
+                        echo "[FORGE] 2. Optional: PostgreSQL config directory archive (if running on the DB host)"
+                        db_backup_conf "backup" "${DB_HOSTNAME:-$FORGE_TRGSRV_TARGET_SERVER_DB_HOSTNAME}"
                         # if [[ -d /etc/postgresql ]]; then
                         #     local conf_dest="${BASE_TARGET_DIR}/conf_${ts}.tar.gz"
                         #     if tar -czf "$conf_dest" /etc/postgresql/ 2>/dev/null; then
